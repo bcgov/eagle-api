@@ -2,7 +2,6 @@
 
 ## Updates
 
-- 2026-09-23: Add DB tests that drive POST/PUT with the bodies eagle-admin actually sends.
 - 2026-09-24: GET `/public/document/{id}` and `/fetch` serve an UPDATE image of a scheduled Update before it goes live (public at save); check the Update is live, or accept.
 
 ## Sorting
