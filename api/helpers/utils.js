@@ -480,15 +480,14 @@ exports.filterData = function (collection, data, roles) {
     });
     return data;
   } else if (collection === 'Organization') {
+    // A search returns facet rows wrapping the organizations; an item read returns the organization itself.
     data.forEach(function (item) {
-      if (item.searchResults) {
-        for (let organization in item.searchResults){
-          delete item.searchResults[organization].description;
-          delete item.searchResults[organization].postal;
-          delete item.searchResults[organization].address1;
-          delete item.searchResults[organization].address2;
-        }
-      }
+      (item.searchResults || [item]).forEach(function (organization) {
+        delete organization.description;
+        delete organization.postal;
+        delete organization.address1;
+        delete organization.address2;
+      });
     });
     return data;
   } else {
