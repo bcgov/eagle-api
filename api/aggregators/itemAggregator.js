@@ -106,7 +106,7 @@ exports.createItemAggr = (itemId, schemaName, roles, gate) => {
   }
 
   if (schemaName === constants.INSPECTION) {
-    // pop elements and their items.
+    // pop elements and the project.
     aggregation.push(
       {
         '$lookup': {
@@ -147,6 +147,22 @@ exports.createItemAggr = (itemId, schemaName, roles, gate) => {
         }
       }
     );
+  }
+
+  // The $redact above gates only the root record, not what $lookup joins afterwards.
+  const joined = { [constants.INSPECTION]: 'elements', [constants.INSPECTION_ELEMENT]: 'items' }[schemaName];
+  if (joined && updateRules.isPublicCaller(roles)) {
+    aggregation.push({
+      $addFields: {
+        [joined]: {
+          $filter: {
+            input: `$${joined}`,
+            as: 'row',
+            cond: { $gt: [{ $size: { $setIntersection: [{ $ifNull: ['$$row.read', []] }, rolesWithPublic] } }, 0] }
+          }
+        }
+      }
+    });
   }
 
   return aggregation;
