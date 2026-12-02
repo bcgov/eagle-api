@@ -29,6 +29,8 @@ const INSPECTION = id('58990017d334ee001d60fc04');
 const RECENT_ACTIVITY = id('58990017d334ee001d60fc05');
 const CAC_MEMBER = id('58990017d334ee001d60fc06');
 const PUBLISHED_RECENT_ACTIVITY = id('58990017d334ee001d60fc07');
+const PROJECT_NOTIFICATION = id('58990017d334ee001d60fc08');
+const NOTIFICATION_RECENT_ACTIVITY = id('58990017d334ee001d60fc09');
 
 const HIDDEN_FIELDS = ['cacMembers', 'pinsHistory', 'updatedBy', 'write', 'delete'];
 const PINS_HISTORY = [{ action: 'added', pin: 'Example Nation' }];
@@ -91,7 +93,17 @@ const FIXTURES = [
   },
   { _id: INSPECTION, _schemaName: 'Inspection', read: PUBLIC_READ, project: CAC_HIDDEN_PROJECT, name: 'Site visit', elements: [] },
   recentActivity(RECENT_ACTIVITY, CAC_HIDDEN_PROJECT, 'under the CAC hidden project', new Date('2026-06-01')),
-  recentActivity(PUBLISHED_RECENT_ACTIVITY, CAC_PUBLISHED_PROJECT, 'under the CAC published project', new Date('2026-05-01'))
+  recentActivity(PUBLISHED_RECENT_ACTIVITY, CAC_PUBLISHED_PROJECT, 'under the CAC published project', new Date('2026-05-01')),
+  {
+    _id: PROJECT_NOTIFICATION,
+    _schemaName: 'ProjectNotification',
+    name: 'Example Notification',
+    read: PUBLIC_READ,
+    write: STAFF_ONLY,
+    delete: STAFF_ONLY
+  },
+  // Project Notification News rows store a ProjectNotification id in project.
+  recentActivity(NOTIFICATION_RECENT_ACTIVITY, PROJECT_NOTIFICATION, 'project notification news', new Date('2026-04-01'))
 ];
 
 function itemArgs(roles, schemaName, itemId) {
@@ -194,6 +206,7 @@ describe('public project fields (requires MongoDB)', function () {
       const rows = await call(recentActivityController.publicGet, args);
       const hidden = rows.find(row => String(row.project._id) === String(CAC_HIDDEN_PROJECT));
       const published = rows.find(row => String(row.project._id) === String(CAC_PUBLISHED_PROJECT));
+      const notification = rows.find(row => String(row.project._id) === String(PROJECT_NOTIFICATION));
 
       expect(leakedFields([hidden.project])).to.deep.equal([]);
       expect(hidden.project).to.not.have.property('cacEmail');
@@ -203,6 +216,7 @@ describe('public project fields (requires MongoDB)', function () {
       expect(leakedFields([hidden.projectNotification])).to.deep.equal([]);
       expect(hidden.projectNotification).to.not.have.property('cacEmail');
       expect(published.projectNotification).to.have.property('cacEmail');
+      expect(notification.projectNotification).to.deep.include({ _schemaName: 'ProjectNotification', write: STAFF_ONLY, delete: STAFF_ONLY });
     });
   });
 
