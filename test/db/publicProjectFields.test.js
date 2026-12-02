@@ -28,6 +28,7 @@ const DOCUMENT = id('58990017d334ee001d60fc03');
 const INSPECTION = id('58990017d334ee001d60fc04');
 const RECENT_ACTIVITY = id('58990017d334ee001d60fc05');
 const CAC_MEMBER = id('58990017d334ee001d60fc06');
+const PUBLISHED_RECENT_ACTIVITY = id('58990017d334ee001d60fc07');
 
 const HIDDEN_FIELDS = ['cacMembers', 'pinsHistory', 'updatedBy', 'write', 'delete'];
 const PINS_HISTORY = [{ action: 'added', pin: 'Example Nation' }];
@@ -50,6 +51,20 @@ const project = (_id, name, projectCACPublished, cacEmail) => ({
   projectCACPublished,
   cacMembers: [CAC_MEMBER],
   cacEmail
+});
+
+const recentActivity = (_id, projectId, headline, dateAdded) => ({
+  _id,
+  _schemaName: 'RecentActivity',
+  read: PUBLIC_READ,
+  write: STAFF_ONLY,
+  delete: STAFF_ONLY,
+  project: projectId,
+  headline,
+  type: 'News',
+  active: true,
+  pinned: false,
+  dateAdded
 });
 
 const FIXTURES = [
@@ -75,19 +90,8 @@ const FIXTURES = [
     secureHitCount: 0
   },
   { _id: INSPECTION, _schemaName: 'Inspection', read: PUBLIC_READ, project: CAC_HIDDEN_PROJECT, name: 'Site visit', elements: [] },
-  {
-    _id: RECENT_ACTIVITY,
-    _schemaName: 'RecentActivity',
-    read: PUBLIC_READ,
-    write: STAFF_ONLY,
-    delete: STAFF_ONLY,
-    project: CAC_HIDDEN_PROJECT,
-    headline: 'under the CAC hidden project',
-    type: 'News',
-    active: true,
-    pinned: false,
-    dateAdded: new Date('2026-06-01')
-  }
+  recentActivity(RECENT_ACTIVITY, CAC_HIDDEN_PROJECT, 'under the CAC hidden project', new Date('2026-06-01')),
+  recentActivity(PUBLISHED_RECENT_ACTIVITY, CAC_PUBLISHED_PROJECT, 'under the CAC published project', new Date('2026-05-01'))
 ];
 
 function itemArgs(roles, schemaName, itemId) {
@@ -187,11 +191,18 @@ describe('public project fields (requires MongoDB)', function () {
 
     it('gets a clean project embedded in /public/recentActivity', async () => {
       const args = { swagger: { params: { auth_payload: { realm_access: { roles: ['public'] }, preferred_username: 'public' } } } };
-      const [activity] = await call(recentActivityController.publicGet, args);
+      const rows = await call(recentActivityController.publicGet, args);
+      const hidden = rows.find(row => String(row.project._id) === String(CAC_HIDDEN_PROJECT));
+      const published = rows.find(row => String(row.project._id) === String(CAC_PUBLISHED_PROJECT));
 
-      expect(String(activity.project._id)).to.equal(String(CAC_HIDDEN_PROJECT));
-      expect(leakedFields([activity.project])).to.deep.equal([]);
-      expect(activity.project).to.not.have.property('cacEmail');
+      expect(leakedFields([hidden.project])).to.deep.equal([]);
+      expect(hidden.project).to.not.have.property('cacEmail');
+      // projectNotification is looked up by project._id, so a News row carries the raw Project there too.
+      expect(hidden.projectNotification._schemaName).to.equal('Project');
+      expect(String(hidden.projectNotification._id)).to.equal(String(CAC_HIDDEN_PROJECT));
+      expect(leakedFields([hidden.projectNotification])).to.deep.equal([]);
+      expect(hidden.projectNotification).to.not.have.property('cacEmail');
+      expect(published.projectNotification).to.have.property('cacEmail');
     });
   });
 
