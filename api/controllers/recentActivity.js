@@ -93,6 +93,7 @@ exports.publicGet = async function (args, res) {
       }
     });
 
+    Utils.filterData(constants.schemaTypes.RECENT_ACTIVITY, data, constants.PUBLIC_ROLES);
     Utils.recordAction('Get', 'RecentActivity', 'public');
     return Actions.sendResponse(res, 200, data);
 
