@@ -489,6 +489,10 @@ exports.filterData = function (collection, data, roles) {
   data.forEach(function (item) {
     (item.searchResults || [item]).forEach(function (row) {
       stripStaffOnlyProjectFields(row.project);
+      // Public recentActivity looks up projectNotification by project._id, so most rows get the raw Project here.
+      if (row.projectNotification && row.projectNotification._schemaName === 'Project') {
+        stripStaffOnlyProjectFields(row.projectNotification);
+      }
     });
   });
 
