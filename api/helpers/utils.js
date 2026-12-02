@@ -465,10 +465,32 @@ exports.runDataQuery = async function (modelType, role, query, fields, sortWarmU
   });
 };
 
+const STAFF_ONLY_PROJECT_FIELDS = ['cacMembers', 'pinsHistory', 'updatedBy', 'write', 'delete'];
+
+// read and pinsRead stay: the eagle-demi seed reads both from the anonymous Project search.
+function stripStaffOnlyProjectFields(project) {
+  if (!project || typeof project !== 'object') {
+    return;
+  }
+  STAFF_ONLY_PROJECT_FIELDS.forEach(function (field) {
+    delete project[field];
+  });
+  if (project.projectCACPublished !== true) {
+    delete project.cacEmail;
+  }
+}
+
 exports.filterData = function (collection, data, roles) {
   if (roles.includes('sysadmin') || roles.includes('staff')) {
     return data;
   }
+
+  // Any dataset may embed its populated project, so this runs whatever the collection.
+  data.forEach(function (item) {
+    (item.searchResults || [item]).forEach(function (row) {
+      stripStaffOnlyProjectFields(row.project);
+    });
+  });
 
   // We don't return these fields for non-admins.
   if (collection === 'Project') {
@@ -477,6 +499,7 @@ exports.filterData = function (collection, data, roles) {
       delete item.review45Start;
       delete item.reviewSuspensions;
       delete item.reviewExtensions;
+      (item.searchResults || [item]).forEach(stripStaffOnlyProjectFields);
     });
     return data;
   } else if (collection === 'Organization') {

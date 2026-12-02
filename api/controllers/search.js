@@ -394,6 +394,7 @@ const executeQuery = async function (args, res) {
     // filterData strips fields in place.
     Utils.filterData(constants.PROJECT, data.filter(item => isSchema(item, constants.PROJECT)), roles);
     Utils.filterData(constants.ORGANIZATION, data.filter(item => isSchema(item, constants.ORGANIZATION)), roles);
+    Utils.filterData(constants.INSPECTION, data.filter(item => isSchema(item, constants.INSPECTION)), roles);
 
     const results = data.map(item => (isSchema(item, constants.COMMENT) ? commentItemView(item, isAuthenticated) : item));
 
