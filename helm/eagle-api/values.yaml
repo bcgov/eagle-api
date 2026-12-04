@@ -90,9 +90,6 @@ env:
   MONGODB_DATABASE: epic
   MONGODB_AUTHSOURCE: admin
   
-  # Feature Flags
-  ENABLE_VIRUS_SCANNING: "true"
-
   # Application Insights role name; secretKeyRef for the connection string is wired in
   # deployment.yaml for every environment, so this default must be too.
   OTEL_SERVICE_NAME: "eagle-api"

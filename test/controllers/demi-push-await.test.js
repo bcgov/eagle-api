@@ -7,7 +7,6 @@ const { expect } = require('chai');
 const sinon = require('sinon');
 const mongoose = require('mongoose');
 const winston = require('winston');
-const fs = require('fs');
 
 const Actions = require('../../api/helpers/actions');
 const Utils = require('../../api/helpers/utils');
@@ -40,10 +39,7 @@ describe('DEMI push awaited before the reply', () => {
     sinon.stub(Utils, 'recordAction').resolves();
     sinon.stub(Actions, 'publish').resolves(saved);
     sinon.stub(Actions, 'unPublish').resolves(saved);
-    sinon.stub(MinioController, 'putDocument').resolves({ path: 'minio/a.pdf', extension: 'pdf' });
     sinon.stub(MinioController, 'deleteDocument').resolves();
-    sinon.stub(fs, 'writeFileSync');
-    sinon.stub(fs, 'unlinkSync');
     error = sinon.stub(winston.loggers.get('default'), 'error');
   });
 
@@ -74,7 +70,6 @@ describe('DEMI push awaited before the reply', () => {
     // Each row's last entry is the reply body the client got before `mirrored` was added to it.
     const savedBody = () => ({ _id: OID, name: 'saved' });
     [
-      ['document POST', 'document', 'documents', 'Document', () => documentController.protectedPost(docArgs(), res), () => {}, savedBody],
       ['document publish', 'document', 'documents', 'Document', () => documentController.protectedPublish(docArgs(), res), () => {}, savedBody],
       ['project PUT', 'project', 'projects', 'Project', () => projectController.protectedPut(projArgs(), res), () => {}, savedBody],
       ['comment POST', 'comment', 'comments', 'Comment', () => commentController.protectedPost(commentArgs(), res), () => {}, savedBody],
@@ -120,20 +115,15 @@ describe('DEMI push awaited before the reply', () => {
       });
     });
 
-    // A failed push must not lead to a second insert: the record and its stored file exist once.
-    [
-      ['document POST', 'document', 'documents', 'Document', () => documentController.protectedPost(docArgs(), res)],
-      ['comment POST', 'comment', 'comments', 'Comment', () => commentController.protectedPost(commentArgs(), res)]
-    ].forEach(([label, kind, route, modelName, run]) => {
-      it(`${label} saves once and only flags the row when the push fails`, async () => {
-        const save = sinon.spy(models[modelName].prototype, 'save');
-        demiPush[kind].callsFake(() => notLanded(route));
+    // A failed push must not lead to a second insert.
+    it('comment POST saves once and only flags the row when the push fails', async () => {
+      const save = sinon.spy(models.Comment.prototype, 'save');
+      demiPush.comment.callsFake(() => notLanded('comments'));
 
-        await run();
+      await commentController.protectedPost(commentArgs(), res);
 
-        expect(save.callCount).to.equal(1);
-        expect(models[modelName].updateOne.getCalls().map(call => Object.keys(call.args[1]))).to.deep.equal([['$set']]);
-      });
+      expect(save.callCount).to.equal(1);
+      expect(models.Comment.updateOne.getCalls().map(call => Object.keys(call.args[1]))).to.deep.equal([['$set']]);
     });
 
     it('project DELETE pushes the soft-deleted project', async () => {
@@ -171,10 +161,10 @@ describe('DEMI push awaited before the reply', () => {
       expect(global.fetch.called).to.be.false;
     });
 
-    it('document POST answers 200 with no DEMI call while pushes are off', async () => {
+    it('document publish answers 200 with no DEMI call while pushes are off', async () => {
       restoreEnv = setEnv(DEMI_OFF);
 
-      await documentController.protectedPost(docArgs(), res);
+      await documentController.protectedPublish(docArgs(), res);
 
       expect(res.status.args, `expected 200, got ${JSON.stringify(res.status.args)}`).to.deep.equal([[200]]);
       expect(res.json.firstCall.args[0]).to.deep.equal(saved);
@@ -195,12 +185,12 @@ describe('DEMI push awaited before the reply', () => {
       expect(error.calledWithMatch(sinon.match.string, { kind: 'commentperiods', id: OID, reason: 'no stored row to send' })).to.be.true;
     });
 
-    it('document POST answers mirrored true and asks Mongo to clear an older failure once DEMI took it', async () => {
+    it('document publish answers mirrored true and asks Mongo to clear an older failure once DEMI took it', async () => {
       restoreEnv = setEnv(DEMI_ON);
       models.Document.db = { readyState: 1 };
       models.Document.findById.resolves({ _id: OID, demiPushPending: true, demiPushError: 'timeout' });
 
-      await documentController.protectedPost(docArgs(), res);
+      await documentController.protectedPublish(docArgs(), res);
 
       expect(res.json.firstCall.args[0].mirrored).to.equal(true);
       const [filter, update] = models.Document.updateOne.lastCall.args;

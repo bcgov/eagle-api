@@ -2548,13 +2548,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"clamscan@npm:^2.4.0":
-  version: 2.4.0
-  resolution: "clamscan@npm:2.4.0"
-  checksum: 10c0/ac15ddc9debf597cf13d98362b62f722a8af087b210991dbabe5849a9fee53902968fc2ea254404296a31ac9dc0dd4c25174289b2b68d26cb4bba85ccfe8e441
-  languageName: node
-  linkType: hard
-
 "cli-table3@npm:^0.6.5":
   version: 0.6.5
   resolution: "cli-table3@npm:0.6.5"
@@ -3026,7 +3019,6 @@ __metadata:
     "@azure/monitor-opentelemetry": "npm:^1.19.0"
     agenda: "npm:5.0.0"
     chai: "npm:^4.3.10"
-    clamscan: "npm:^2.4.0"
     csv: "npm:~5.1.1"
     express: "npm:^4.21.2"
     express-rate-limit: "npm:^8.5.2"
@@ -3035,7 +3027,6 @@ __metadata:
     jwks-rsa: "npm:^3.2.2"
     luxon: "npm:^3.7.2"
     migrate-mongo: "npm:^14.0.7"
-    mime-types: "npm:^2.1.35"
     minio: "npm:~7.0.8"
     mocha: "npm:^11.0.0"
     mongodb: "npm:^7.0.0"

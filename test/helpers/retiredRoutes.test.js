@@ -53,6 +53,18 @@ describe('retired routes', () => {
     expect(MinioController.putDocument.called, 'reached object storage').to.be.false;
   });
 
+  it('does not route POST /document', async () => {
+    const res = await request(app).post('/api/document')
+      .set('Authorization', 'Bearer token')
+      .field('project', OID)
+      .field('documentFileName', 'letter.pdf')
+      .attach('upfile', Buffer.from('%PDF-1.4'), { filename: 'letter.pdf', contentType: 'application/pdf' });
+
+    expect(res.status).to.equal(404);
+    expect(mongoose.model.called, 'reached the database').to.be.false;
+    expect(MinioController.putDocument.called, 'reached object storage').to.be.false;
+  });
+
   // Topic and valued-component reads and the job list have no caller in any EPIC frontend.
   ['/topic', `/topic/${OID}`, '/vc', `/vc/${OID}`, '/jobs'].forEach((route) => {
     it(`does not route GET ${route}`, async () => {

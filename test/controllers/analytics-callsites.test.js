@@ -4,7 +4,6 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const mongoose = require('mongoose');
-const fs = require('fs');
 
 const Actions = require('../../api/helpers/actions');
 const Utils = require('../../api/helpers/utils');
@@ -22,14 +21,13 @@ const OID = '5f4c7d1e2b3a4c5d6e7f8091';
 const PROJ = '5f4c7d1e2b3a4c5d6e7f8092';
 const p = value => ({ value });
 const auth = { sub: 'kc-1', preferred_username: 'tester', realm_access: { roles: ['sysadmin'] } };
-const upfile = { size: 10, mimetype: 'application/pdf', buffer: Buffer.from('x'), originalname: 'a.pdf' };
 
 const NULLABLE = ['documentFileName', 'internalOriginalName', 'legislation', 'documentSource', 'displayName',
   'eaoStatus', 'publish', 'milestone', 'type', 'documentAuthor', 'documentAuthorType', 'dateUploaded',
   'datePosted', 'description', 'projectPhase', 'keywords', 'sortOrder'];
 
 const docArgs = () => {
-  const params = { docId: p(OID), project: p(PROJ), _comment: p(OID), upfile: p(upfile), auth_payload: auth };
+  const params = { docId: p(OID), project: p(PROJ), _comment: p(OID), auth_payload: auth };
   NULLABLE.forEach(k => { params[k] = p(null); });
   return { swagger: { params } , body: { documentAuthor: 'A', documentAuthorType: OID } };
 };
@@ -103,10 +101,7 @@ describe('Analytics call sites', () => {
     sinon.stub(Actions, 'publish').resolves(saved);
     sinon.stub(Actions, 'unPublish').resolves(saved);
     sinon.stub(Actions, 'delete').resolves(saved);
-    sinon.stub(MinioController, 'putDocument').resolves({ path: 'minio/a.pdf', extension: 'pdf' });
     sinon.stub(MinioController, 'deleteDocument').resolves();
-    sinon.stub(fs, 'writeFileSync');
-    sinon.stub(fs, 'unlinkSync');
     sinon.stub(demiPush, 'document').resolves();
     sinon.stub(demiPush, 'project').resolves();
 
@@ -132,7 +127,6 @@ describe('Analytics call sites', () => {
     ['project', projectController, 'protectedDelete', projArgs, 'Delete', 'Project', undefined],
     ['project', projectController, 'protectedPublish', projArgs, 'Publish', 'Project', undefined],
     ['project', projectController, 'protectedUnPublish', projArgs, 'Unpublish', 'Project', undefined],
-    ['document', documentController, 'protectedPost', docArgs, 'Post', 'Document', PROJ],
     ['document', documentController, 'protectedPut', docArgs, 'Put', 'Document', PROJ],
     ['document', documentController, 'protectedDelete', docArgs, 'Delete', 'Document', PROJ],
     ['document', documentController, 'protectedPublish', docArgs, 'Publish', 'Document', PROJ],

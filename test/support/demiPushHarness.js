@@ -9,14 +9,13 @@ const OID = '5f4c7d1e2b3a4c5d6e7f8091';
 const DEMI_ON = { DEMI_API_BASE: 'https://demi.test', DEMI_APIM_KEY: 'test-key', DEMI_PUSH_OPT_IN_KINDS: undefined };
 const p = value => ({ value });
 const auth = { preferred_username: 'tester', realm_access: { roles: ['sysadmin'] } };
-const upfile = { size: 10, mimetype: 'application/pdf', buffer: Buffer.from('x'), originalname: 'a.pdf' };
 
 const NULLABLE = ['documentFileName', 'internalOriginalName', 'legislation', 'documentSource', 'displayName',
   'eaoStatus', 'publish', 'milestone', 'type', 'documentAuthor', 'documentAuthorType', 'dateUploaded',
   'datePosted', 'description', 'projectPhase', 'keywords', 'sortOrder'];
 
 const docArgs = () => {
-  const params = { docId: p(OID), project: p(OID), _comment: p(OID), upfile: p(upfile), auth_payload: auth };
+  const params = { docId: p(OID), project: p(OID), _comment: p(OID), auth_payload: auth };
   NULLABLE.forEach(k => { params[k] = p(null); });
   return { swagger: { params }, body: { documentAuthor: 'A', documentAuthorType: OID } };
 };
@@ -138,6 +137,6 @@ function setEnv(vars) {
 }
 
 module.exports = {
-  OID, DEMI_ON, p, auth, upfile, stubModel, setEnv,
+  OID, DEMI_ON, p, auth, stubModel, setEnv,
   docArgs, projArgs, pinArgs, raArgs, cpArgs, commentArgs, orgArgs, pnArgs, userArgs, groupArgs
 };

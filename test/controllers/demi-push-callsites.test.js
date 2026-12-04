@@ -5,7 +5,6 @@
 const { expect } = require('chai');
 const sinon = require('sinon');
 const mongoose = require('mongoose');
-const fs = require('fs');
 const winston = require('winston');
 
 const Actions = require('../../api/helpers/actions');
@@ -51,10 +50,7 @@ describe('DEMI push call sites', () => {
     sinon.stub(Actions, 'sendResponse').callsFake((r, code, data) => r.status(code).json(data));
     sinon.stub(Actions, 'publish').resolves(saved);
     sinon.stub(Actions, 'unPublish').resolves(saved);
-    sinon.stub(MinioController, 'putDocument').resolves({ path: 'minio/a.pdf', extension: 'pdf' });
     sinon.stub(MinioController, 'deleteDocument').resolves();
-    sinon.stub(fs, 'writeFileSync');
-    sinon.stub(fs, 'unlinkSync');
     sinon.stub(demiPush, 'document').resolves();
     sinon.stub(demiPush, 'project').resolves();
     sinon.stub(demiPush, 'recentActivity').resolves();
@@ -67,7 +63,6 @@ describe('DEMI push call sites', () => {
   afterEach(() => sinon.restore());
 
   [
-    ['document', documentController, 'protectedPost', docArgs],
     ['document', documentController, 'protectedPut', docArgs],
     ['document', documentController, 'protectedPublish', docArgs],
     ['document', documentController, 'protectedUnPublish', docArgs],

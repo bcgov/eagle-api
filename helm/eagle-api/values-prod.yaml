@@ -50,11 +50,6 @@ env:
   DEMI_PUSH_OPT_IN_KINDS: "users,groups,inspections,inspection-elements,inspection-items"
   ANALYTICS_API_URL: "https://demi-apim-prod.azure-api.net/analytics"
   ANALYTICS_AUDIT_URL: "https://demi-apim-prod.azure-api.net/analytics-machine"
-  # ClamAV virus scanning - service runs in separate pod
-  CLAMAV_SERVICE_HOST: "clamav"
-  CLAMAV_SERVICE_PORT: "3310"
-  ENABLE_VIRUS_SCANNING: "true"
-
   # Temp directory for uploads (no PVC mounted)
   UPLOAD_DIRECTORY: "/tmp/"
 

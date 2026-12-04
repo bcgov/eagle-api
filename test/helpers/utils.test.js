@@ -240,8 +240,7 @@ describe('Utils Helper Functions', () => {
     });
 
     it('should lowercase every casing a call site uses into one stored value', async () => {
-      // documentDAO writes 'put', every other document call site writes 'Put'; both must land as one
-      // bucket. UnPublish is the spelling pinDAO used to write.
+      // Call sites spell one action in mixed casing ('Put', 'UnPublish'); each must land in one bucket.
       for (const spelling of ['Put', 'put', 'UnPublish', 'Unpublish', 'SEARCH']) {
         auditDocs = [];
         await utils.recordAction(spelling, 'Document', 'tester', 'obj-123');
