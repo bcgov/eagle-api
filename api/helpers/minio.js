@@ -1,8 +1,6 @@
 'use strict';
 
-var crypto = require('crypto');
 var minio = require('minio');
-var path = require('path');
 
 const ep = process.env.MINIO_HOST || 'foo.pathfinder.gov.bc.ca';
 
@@ -46,23 +44,6 @@ var isValidBucket = function (bucket) {
 };
 
 /**
- * Returns a 16-bit pseudo-random string to be used as file name for the storage.
- * @returns a 16-bit pseudo-random string
- * @see https://github.com/expressjs/multer/blob/ee5188d7499dd19c8596fe011e6f6e53ea4778d6/storage/disk.js#L7-L11
- */
-var getRandomizedFileName = function () {
-  return crypto.randomBytes(16).toString('hex');
-};
-
-/**
- * Return the file extension, derived from the full file name
- * @returns the file extension (ex: soemfile.txt => txt), or null if not extension is found (ex: somefile => null).
- */
-var getFileExtension = function (fileName) {
-  return fileName.match(/\.([0-9a-z]+$)/i)[1];
-};
-
-/**
  * Creates a Minio bucket with the given name
  * @param bucket the name of the bucket
  * @returns a promise that resolves if the bucket was created successfully
@@ -81,50 +62,7 @@ var bucketExists = function (bucket) {
 };
 
 /**
- * Save an object to Minio.
- * The url can be used multiple times, but expires after 5 minutes.
- * @param bucket the Minio bucket
- * @param projectCode a project code
- * @param fileName the name of the file
- * @param pathOnDisk the path to the file being uploaded
- * @returns a promise that resolves with an object containing the uploaded file information
- */
-var putDocument = function (bucket, projectCode, fileName, pathOnDisk) {
-  if (isValidBucket(bucket)) {
-    return bucketExists(bucket)
-      .then(function (exists) {
-        if (!exists) {
-          return makeBucket(bucket);
-        }
-      })
-      .then(function () {
-        // generate randomized file name and append extension from original name
-        if (isMockService()) {
-          return Promise.resolve(() => { return true; });
-        }
-
-        var fileExtension = getFileExtension(fileName);
-        var newFileName = getRandomizedFileName() + (fileExtension ? '.' + fileExtension : '');
-        var filePath = path.posix.join(projectCode, newFileName);
-        // upload the file to minio
-        return minioClient.fPutObject(bucket, filePath, pathOnDisk)
-          .then(function(){
-            return {
-              fullName: newFileName,
-              extension: fileExtension,
-              path: filePath
-            };
-          });
-      });
-  } else {
-    return Promise.reject('[' + bucket + '] is not a valid bucket');
-  }
-};
-exports.putDocument = putDocument;
-
-/**
  * Save a file from disk to Minio at a specific object name.
- * Unlike putDocument, this does not randomize the file name.
  * @param bucket the Minio bucket
  * @param objectName the target path/name in Minio
  * @param pathOnDisk the path to the file on the local disk

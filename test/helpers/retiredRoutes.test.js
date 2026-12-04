@@ -30,7 +30,7 @@ describe('retired routes', () => {
 
   beforeEach(() => {
     sinon.stub(mongoose, 'model').throws(new Error('reached the database'));
-    sinon.stub(MinioController, 'putDocument').rejects(new Error('reached object storage'));
+    sinon.stub(MinioController, 'putFileDirect').rejects(new Error('reached object storage'));
   });
 
   afterEach(() => sinon.restore());
@@ -50,7 +50,7 @@ describe('retired routes', () => {
 
     expect(res.status).to.equal(404);
     expect(mongoose.model.called, 'reached the database').to.be.false;
-    expect(MinioController.putDocument.called, 'reached object storage').to.be.false;
+    expect(MinioController.putFileDirect.called, 'reached object storage').to.be.false;
   });
 
   it('does not route POST /document', async () => {
@@ -62,7 +62,7 @@ describe('retired routes', () => {
 
     expect(res.status).to.equal(404);
     expect(mongoose.model.called, 'reached the database').to.be.false;
-    expect(MinioController.putDocument.called, 'reached object storage').to.be.false;
+    expect(MinioController.putFileDirect.called, 'reached object storage').to.be.false;
   });
 
   // Topic and valued-component reads and the job list have no caller in any EPIC frontend.
