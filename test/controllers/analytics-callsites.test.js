@@ -1,10 +1,5 @@
-/**
- * Every staff write handler that feeds the analytics audit trail, plus the two server-side product
- * events. The row is emitted on the 200 path with the action and target the handler actually did.
- *
- * Utils.recordAction is deliberately NOT stubbed: it is what builds the audit row now, so the assertions
- * below run through the real controller -> recordAction -> auditFromRequest path.
- */
+// Staff write handlers and two server-side product events emit their audit row on the 200 path.
+// Utils.recordAction is not stubbed, so rows go through the real controller -> recordAction path.
 
 const { expect } = require('chai');
 const sinon = require('sinon');
@@ -129,9 +124,8 @@ describe('Analytics call sites', () => {
 
   afterEach(() => sinon.restore());
 
-  // Last column is the projectId the row should carry. A Project target passes none: its targetId
-  // already is the project. commentPeriod.protectedPut passes none either, because the only project
-  // in scope there is raw client input.
+  // Last column: the row's projectId. None for a Project target (its id is the project) or for
+  // commentPeriod.protectedPut (its only project there is raw client input).
   [
     ['project', projectController, 'protectedPost', projArgs, 'Post', 'Project', undefined],
     ['project', projectController, 'protectedPut', projArgs, 'Put', 'Project', undefined],
