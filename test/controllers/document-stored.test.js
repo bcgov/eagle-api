@@ -12,6 +12,7 @@ const Utils = require('../../api/helpers/utils');
 const MinioController = require('../../api/helpers/minio');
 const Document = require('../../api/helpers/models/document');
 const Project = require('../../api/helpers/models/project');
+const ProjectNotification = require('../../api/helpers/models/projectNotification');
 const List = require('../../api/helpers/models/list');
 const documentController = require('../../api/controllers/document');
 const { OID, DEMI_ON, p, auth, setEnv } = require('../support/demiPushHarness');
@@ -57,6 +58,7 @@ describe('Document create for a stored object', () => {
     const query = { collation: () => query, select: () => query, lean: () => Promise.resolve(sameProjectRows) };
     sinon.stub(Document, 'find').returns(query);
     sinon.stub(Project, 'exists').resolves({ _id: OID });
+    sinon.stub(ProjectNotification, 'exists').resolves(null);
     // demiPush caches the List read for the process; with no connection mongoose would buffer it forever.
     sinon.stub(List, 'find').returns({ lean: () => Promise.resolve([]) });
     sinon.stub(MinioController, 'statObject').resolves({ size: 2048, metaData: { 'content-type': 'application/pdf' } });
@@ -174,12 +176,33 @@ describe('Document create for a stored object', () => {
     expect(rows.size).to.equal(0);
   });
 
-  it('answers 400 and saves nothing when project names no Project', async () => {
+  it('leaves documentSource blank for a project and never looks for a notification', async () => {
+    expect(await post(body())).to.equal(200);
+
+    expect(rows.get(SENT_ID).documentSource).to.equal('');
+    expect(ProjectNotification.exists.called).to.be.false;
+  });
+
+  it('saves a staff-only PROJECT-NOTIFICATION document with its author when project names a notification', async () => {
+    Project.exists.resolves(null);
+    ProjectNotification.exists.resolves({ _id: OID });
+
+    expect(await post(body({ documentAuthor: 'Acme' }))).to.equal(200);
+
+    const saved = rows.get(SENT_ID);
+    expect(String(saved.project)).to.equal(OID);
+    expect(saved.documentSource).to.equal('PROJECT-NOTIFICATION');
+    expect(saved.documentAuthor).to.equal('Acme');
+    expect([...saved.read]).to.have.members(STAFF_ONLY);
+  });
+
+  it('answers 400 and saves nothing when project names neither a Project nor a ProjectNotification', async () => {
     Project.exists.resolves(null);
 
     expect(await post(body())).to.equal(400);
     expect(rows.size).to.equal(0);
     expect(Project.exists.firstCall.args[0]).to.deep.equal({ _id: OID, _schemaName: 'Project' });
+    expect(ProjectNotification.exists.firstCall.args[0]).to.deep.equal({ _id: OID, _schemaName: 'ProjectNotification' });
   });
 
   ['internalURL', 'documentFileName', 'internalExt'].forEach(name => {

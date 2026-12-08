@@ -625,6 +625,8 @@ exports.protectedPost = async function (args, res) {
 const STORED_REQUIRED_TEXT = ['internalURL', 'documentFileName', 'internalExt'];
 const STORED_COPIED_FIELDS = ['displayName', 'description', 'documentAuthor', 'datePosted', 'dateUploaded', 'sortOrder'];
 const STAT_MISSING_CODES = ['NotFound', 'NoSuchKey'];
+// eagle-public lists a notification's documents by this documentSource.
+const NOTIFICATION_SOURCE = 'PROJECT-NOTIFICATION';
 
 // The object already sits in the bucket under DEMI's key, so nothing is uploaded or removed here.
 exports.protectedPostStored = async function (args, res) {
@@ -653,7 +655,10 @@ exports.protectedPostStored = async function (args, res) {
 
   try {
     if (!await mongoose.model('Project').exists({ _id: body.project, _schemaName: 'Project' })) {
-      return refuse(400, `project ${body.project} does not exist`);
+      if (!await mongoose.model('ProjectNotification').exists({ _id: body.project, _schemaName: 'ProjectNotification' })) {
+        return refuse(400, `project ${body.project} does not exist`);
+      }
+      doc.documentSource = NOTIFICATION_SOURCE;
     }
     // The collation lets the query use idx_document_by_project; object keys are case-sensitive,
     // so the match on internalURL is made exact here.
