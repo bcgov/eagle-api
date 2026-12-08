@@ -1,19 +1,11 @@
 'use strict';
 
-/**
- * Write endpoint auth gate tests.
- *
- * These tests verify that all write endpoints (POST/PUT/DELETE) properly
- * reject unauthenticated requests with a 401. No data is created or modified —
- * we intentionally send requests WITHOUT a token and assert the response is 401.
- */
+// Write endpoints must refuse a request with no token. Nothing is created or changed.
 
 const { API } = require('./helpers');
 const request = require('supertest');
 
-// Sends a request without a token and asserts the endpoint is not accessible.
-// Unauthenticated requests must return 401 Unauthorized, 403 Forbidden,
-// or 404 Not Found (if the route is not configured or exposed).
+// 404 also counts as refused, for a route the target host does not expose.
 const unauth = (method, path, body) =>
   request(API)[method.toLowerCase()](path)
     .set('Content-Type', 'application/json')
