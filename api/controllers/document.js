@@ -235,10 +235,6 @@ exports.publicDownload = function (args, res) {
       if (data && data.length === 1) {
         var blob = data[0];
 
-        // Make the filename returned match dislplay name, not blob name
-        // make sure the filename is VALID!
-        // Add project name to front, date uploaded to back if it will fit! 240 chars max
-
         var fileName = blob.documentFileName;
         var fileType = blob.internalExt;
         if (fileName.slice(- fileType.length) !== fileType) {
@@ -625,6 +621,15 @@ exports.protectedPost = async function (args, res) {
 const STORED_REQUIRED_TEXT = ['internalURL', 'documentFileName', 'internalExt'];
 const STORED_COPIED_FIELDS = ['displayName', 'description', 'documentAuthor', 'datePosted', 'dateUploaded', 'sortOrder'];
 const STAT_MISSING_CODES = ['NotFound', 'NoSuchKey'];
+const NOTIFICATION_PARENT = 'ProjectNotification';
+// eagle-public lists a notification's documents by PROJECT-NOTIFICATION, so the source is never guessed
+// under a notification: a comment attachment stored with it would show in that list.
+const STORED_SOURCE_PARENTS = {
+  PROJECT: ['Project'],
+  'PROJECT-NOTIFICATION': [NOTIFICATION_PARENT],
+  COMMENT: ['Project', NOTIFICATION_PARENT],
+  [updateRules.IMAGE_SOURCE]: ['Project', NOTIFICATION_PARENT]
+};
 
 // The object already sits in the bucket under DEMI's key, so nothing is uploaded or removed here.
 exports.protectedPostStored = async function (args, res) {
@@ -650,11 +655,26 @@ exports.protectedPostStored = async function (args, res) {
   if (badId) {
     return refuse(400, `${badId} is not an id`);
   }
+  const source = body.documentSource === undefined || body.documentSource === null ? '' : body.documentSource;
+  if (source !== '' && (typeof source !== 'string' || !Object.hasOwn(STORED_SOURCE_PARENTS, source))) {
+    return refuse(400, `documentSource must be one of ${Object.keys(STORED_SOURCE_PARENTS).join(', ')}`);
+  }
 
   try {
+    let parent = 'Project';
     if (!await mongoose.model('Project').exists({ _id: body.project, _schemaName: 'Project' })) {
-      return refuse(400, `project ${body.project} does not exist`);
+      if (!await mongoose.model(NOTIFICATION_PARENT).exists({ _id: body.project, _schemaName: NOTIFICATION_PARENT })) {
+        return refuse(400, `project ${body.project} does not exist`);
+      }
+      parent = NOTIFICATION_PARENT;
     }
+    if (source === '' && parent === NOTIFICATION_PARENT) {
+      return refuse(400, 'documentSource is required under a project notification');
+    }
+    if (source !== '' && !STORED_SOURCE_PARENTS[source].includes(parent)) {
+      return refuse(400, `documentSource ${source} does not fit a ${parent} parent`);
+    }
+    doc.documentSource = source;
     // The collation lets the query use idx_document_by_project; object keys are case-sensitive,
     // so the match on internalURL is made exact here.
     const sameKey = await Document.find({ _schemaName: 'Document', project: body.project, internalURL: body.internalURL })
