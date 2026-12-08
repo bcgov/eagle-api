@@ -148,9 +148,8 @@ not on prod, so do not re-push `recentActivity` on prod until it is.
 
 Run parents before children: `project`, then `projectNotification`, then `document`; and
 `commentPeriod` before `comment`. Projects run on their own, one at a time. The steps and the prod
-rate are in the wiki's
-[DEMI re-push](https://github.com/bcgov/eagle-dev-guides/wiki/Deployment-Pipeline#demi-re-push-after-a-push-shape-change)
-section.
+rate are on the documentation site page
+`/eagle-api/runbooks/demi-re-push-and-backfill/`.
 
 ```bash
 # what would be sent

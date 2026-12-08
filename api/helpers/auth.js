@@ -11,9 +11,8 @@ var KEYCLOAK_ENABLED = process.env.KEYCLOAK_ENABLED || 'true';
 var winston         = require('winston');
 var defaultLog      = winston.loggers.get('default');
 
-// Module-level client so the signing-key cache persists across requests.
-// Without this, a new client (and empty cache) is created on every auth call,
-// causing a Keycloak JWKS fetch for every authenticated request.
+// Module-level so the signing-key cache persists; a per-call client would fetch
+// the Keycloak keys on every authenticated request.
 const jwksClientInstance = jwksClient({
   strictSsl: true,
   jwksUri: JWKSURI,
@@ -115,8 +114,8 @@ exports.verifyToken = function(req, authOrSecDef, token, callback) {
       _verifySecret(currentScopes, tokenString, SECRET, req, callback, sendError);
     }
   } else {
-    // No bearer. Granted where the operation declares it, never by method — see the wiki,
-    // API-Architecture, "Anonymous reads on protected routes".
+    // No bearer. Granted where the operation declares it, never by method — see the docs site
+    // /eagle-api/, "Anonymous reads on protected routes".
     const anonymousRead = req.swagger.apiPath.startsWith('/public')
       || req.swagger.operation['x-anonymous-read'] === true;
 
