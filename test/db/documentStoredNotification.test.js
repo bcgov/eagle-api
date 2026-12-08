@@ -23,6 +23,7 @@ const documentController = require('../../api/controllers/document');
 const { TEST_URI, PUBLIC_NOTIFICATION, PRIVATE_NOTIFICATION, PARENT_FIXTURES, capture, idsIn } = require('./parentReadFixtures');
 
 const DOC_ID = '6a288e6d6452d0c8edd7d55a';
+const ATTACHMENT_ID = '6a288e6d6452d0c8edd7d55b';
 const STAFF = { realm_access: { roles: ['sysadmin', 'staff'] }, preferred_username: 'staff-user' };
 
 describe('stored document under a notification (requires MongoDB)', function () {
@@ -37,13 +38,13 @@ describe('stored document under a notification (requires MongoDB)', function () 
     return body.data;
   };
 
-  const storeAndPublish = async (notification) => {
+  const storeAndPublish = async (notification, documentSource = 'PROJECT-NOTIFICATION', _id = DOC_ID) => {
     const document = {
-      _id: DOC_ID, project: String(notification), internalURL: `${notification}/notice.pdf`,
-      documentFileName: 'notice.pdf', internalExt: 'pdf', displayName: 'Notice'
+      _id, project: String(notification), internalURL: `${notification}/${_id}.pdf`,
+      documentFileName: 'notice.pdf', internalExt: 'pdf', displayName: 'Notice', documentSource
     };
     await callAsStaff(documentController.protectedPostStored, { document: { value: document } });
-    const published = await callAsStaff(documentController.protectedPublish, { docId: { value: DOC_ID } });
+    const published = await callAsStaff(documentController.protectedPublish, { docId: { value: _id } });
     expect([...published.read]).to.include('public');
   };
 
@@ -79,6 +80,13 @@ describe('stored document under a notification (requires MongoDB)', function () 
   });
 
   it('is found by an anonymous search once published under a public notification', async () => {
+    await storeAndPublish(PUBLIC_NOTIFICATION);
+
+    expect(await anonymousSearch(PUBLIC_NOTIFICATION)).to.deep.equal([DOC_ID]);
+  });
+
+  it('leaves a published COMMENT attachment out of the notification list search', async () => {
+    await storeAndPublish(PUBLIC_NOTIFICATION, 'COMMENT', ATTACHMENT_ID);
     await storeAndPublish(PUBLIC_NOTIFICATION);
 
     expect(await anonymousSearch(PUBLIC_NOTIFICATION)).to.deep.equal([DOC_ID]);

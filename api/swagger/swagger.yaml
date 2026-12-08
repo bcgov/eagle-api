@@ -435,6 +435,10 @@ definitions:
         description: "File extension, lowercase, no dot"
       passedAVCheck:
         type: boolean
+      documentSource:
+        type: string
+        enum: ["PROJECT", "PROJECT-NOTIFICATION", "COMMENT", "UPDATE"]
+        description: "PROJECT needs a project parent and PROJECT-NOTIFICATION a project notification; COMMENT and UPDATE fit either. Required under a project notification; left out under a project, the record gets a blank source"
       _comment:
         type: string
       milestone:
@@ -3413,7 +3417,7 @@ paths:
         - document
       summary: "Register a document already in the bucket"
       operationId: protectedPostStored
-      description: "Create a document record for an object that already exists in the documents bucket, under the caller's _id. internalSize and internalMime come from the stored object. When project is the id of a project notification, documentSource is set to PROJECT-NOTIFICATION. The record is staff-only. Nothing is uploaded or deleted. Under the mock storage service every request answers 400, because the mock stat finds no object."
+      description: "Create a document record for an object that already exists in the documents bucket, under the caller's _id. internalSize and internalMime come from the stored object. documentSource is stored as sent, after it is checked against the parent; under a project notification it is required. The record is staff-only. Nothing is uploaded or deleted. Under the mock storage service every request answers 400, because the mock stat finds no object."
       security:
         - Bearer: []
       x-security-scopes:
@@ -3431,7 +3435,7 @@ paths:
           schema:
             $ref: "#/definitions/DocObject"
         "400":
-          description: "Bad or missing _id or required field, no project or project notification with that id, or the object is not in the bucket; nothing is saved"
+          description: "Bad or missing _id or required field, no project or project notification with that id, a documentSource that is unknown, missing under a project notification or does not fit the parent, or the object is not in the bucket; nothing is saved"
         "403":
           description: "Access Denied"
           schema:

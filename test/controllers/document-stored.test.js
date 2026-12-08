@@ -33,6 +33,15 @@ describe('Document create for a stored object', () => {
     return res.status.lastCall.args[0];
   };
   const reply = () => res.json.lastCall.args[0];
+  const underNotification = () => {
+    Project.exists.resolves(null);
+    ProjectNotification.exists.resolves({ _id: OID });
+  };
+  const expectNothingStoredOrPushed = () => {
+    expect(rows.size).to.equal(0);
+    expect(MinioController.statObject.called, 'statObject called').to.be.false;
+    expect(fetch.called, 'pushed to DEMI').to.be.false;
+  };
   const pushedDoc = () => JSON.parse(fetch.firstCall.args[1].body).doc;
   const expectObjectUntouched = () => {
     expect(MinioController.putDocument.called, 'putDocument called').to.be.false;
@@ -176,24 +185,79 @@ describe('Document create for a stored object', () => {
     expect(rows.size).to.equal(0);
   });
 
-  it('leaves documentSource blank for a project and never looks for a notification', async () => {
-    expect(await post(body())).to.equal(200);
+  [undefined, null, ''].forEach(source => {
+    it(`leaves documentSource blank for ${JSON.stringify(source)} under a project and never looks for a notification`, async () => {
+      expect(await post(body({ documentSource: source }))).to.equal(200);
 
-    expect(rows.get(SENT_ID).documentSource).to.equal('');
-    expect(ProjectNotification.exists.called).to.be.false;
+      expect(rows.get(SENT_ID).documentSource).to.equal('');
+      expect(ProjectNotification.exists.called).to.be.false;
+    });
   });
 
   it('saves a staff-only PROJECT-NOTIFICATION document with its author when project names a notification', async () => {
-    Project.exists.resolves(null);
-    ProjectNotification.exists.resolves({ _id: OID });
+    underNotification();
 
-    expect(await post(body({ documentAuthor: 'Acme' }))).to.equal(200);
+    expect(await post(body({ documentAuthor: 'Acme', documentSource: 'PROJECT-NOTIFICATION' }))).to.equal(200);
 
     const saved = rows.get(SENT_ID);
     expect(String(saved.project)).to.equal(OID);
     expect(saved.documentSource).to.equal('PROJECT-NOTIFICATION');
     expect(saved.documentAuthor).to.equal('Acme');
     expect([...saved.read]).to.have.members(STAFF_ONLY);
+  });
+
+  // A comment attachment labelled PROJECT-NOTIFICATION would show in the notification's public list.
+  it('stores COMMENT as sent under a notification', async () => {
+    underNotification();
+
+    expect(await post(body({ documentSource: 'COMMENT' }))).to.equal(200);
+
+    expect(rows.get(SENT_ID).documentSource).to.equal('COMMENT');
+  });
+
+  ['COMMENT', 'PROJECT', 'UPDATE'].forEach(source => {
+    it(`stores ${source} as sent under a project`, async () => {
+      expect(await post(body({ documentSource: source }))).to.equal(200);
+
+      expect(rows.get(SENT_ID).documentSource).to.equal(source);
+    });
+  });
+
+  it('stores UPDATE as sent under a notification', async () => {
+    underNotification();
+
+    expect(await post(body({ documentSource: 'UPDATE' }))).to.equal(200);
+
+    expect(rows.get(SENT_ID).documentSource).to.equal('UPDATE');
+  });
+
+  [undefined, null, ''].forEach(source => {
+    it(`answers 400 and stores nothing for documentSource ${JSON.stringify(source)} under a notification`, async () => {
+      underNotification();
+
+      expect(await post(body({ documentSource: source }))).to.equal(400);
+      expectNothingStoredOrPushed();
+    });
+  });
+
+  it('answers 400 and stores nothing for PROJECT-NOTIFICATION under a project', async () => {
+    expect(await post(body({ documentSource: 'PROJECT-NOTIFICATION' }))).to.equal(400);
+    expectNothingStoredOrPushed();
+  });
+
+  it('answers 400 and stores nothing for PROJECT under a notification', async () => {
+    underNotification();
+
+    expect(await post(body({ documentSource: 'PROJECT' }))).to.equal(400);
+    expectNothingStoredOrPushed();
+  });
+
+  // An array of one known value would pass a key lookup, which turns it into a string.
+  ['COMMENT_PERIOD', ['COMMENT']].forEach(source => {
+    it(`answers 400 and stores nothing for documentSource ${JSON.stringify(source)}`, async () => {
+      expect(await post(body({ documentSource: source }))).to.equal(400);
+      expectNothingStoredOrPushed();
+    });
   });
 
   it('answers 400 and saves nothing when project names neither a Project nor a ProjectNotification', async () => {
