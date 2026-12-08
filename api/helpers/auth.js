@@ -115,8 +115,8 @@ exports.verifyToken = function(req, authOrSecDef, token, callback) {
       _verifySecret(currentScopes, tokenString, SECRET, req, callback, sendError);
     }
   } else {
-    // No bearer. Granted where the operation declares it, never by method — see the wiki,
-    // API-Architecture, "Anonymous reads on protected routes".
+    // No bearer. Granted where the operation declares it, never by method — see the docs site
+    // /eagle-api/, "Anonymous reads on protected routes".
     const anonymousRead = req.swagger.apiPath.startsWith('/public')
       || req.swagger.operation['x-anonymous-read'] === true;
 
