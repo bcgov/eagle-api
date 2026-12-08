@@ -68,8 +68,8 @@ describe('WRITE ENDPOINT AUTH GATES (no token — all expect 401 or 403)', () =>
   });
 
   describe('Document write endpoints', () => {
-    it('POST /document — requires auth', async () => {
-      await unauth('post', '/document');
+    it('POST /document/stored — requires auth', async () => {
+      await unauth('post', '/document/stored');
     });
     it('PUT /document/:docId — requires auth', async () => {
       await unauth('put', '/document/000000000000000000000000');
