@@ -26,7 +26,6 @@ env:
   API_HOSTNAME: eagle-dev.apps.silver.devops.gov.bc.ca
   CHES_ENDPOINT: "https://ches-dev.api.gov.bc.ca/api/v1"
   GETOK_ENDPOINT: "https://sso-dev.pathfinder.gov.bc.ca"
-  UPLOAD_DIRECTORY: "/tmp/"
 
 keycloak:
   url: "https://dev.loginproxy.gov.bc.ca/auth"

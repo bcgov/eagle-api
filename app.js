@@ -24,7 +24,6 @@ var express          = require('express');
 var app              = express();
 var fs               = require('fs');
 var path             = require('path');
-var uploadDir        = process.env.UPLOAD_DIRECTORY || './uploads/';
 var hostname         = process.env.API_HOSTNAME || 'localhost:3000';
 var YAML             = require('js-yaml');
 var swaggerUi        = require('swagger-ui-express');
@@ -176,15 +175,6 @@ app.use(projectRedirectMiddleware());
 app.use('/api', createRouter(swaggerSpec, [path.join(__dirname, 'api/controllers')]));
 
 app.use(require('./api/middleware/errorHandler'));
-
-// Make sure uploads directory exists
-try {
-  if (!fs.existsSync(uploadDir)) {
-    fs.mkdirSync(uploadDir);
-  }
-} catch (e) {
-  defaultLog.info('Couldn\'t create upload folder:', e);
-}
 
 // Skip MongoDB connection and server startup in test mode
 // Tests handle their own database connection to in-memory MongoDB

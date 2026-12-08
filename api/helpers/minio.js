@@ -28,64 +28,6 @@ var isMockService = function() {
 };
 
 /**
- * Checks wether the provided bucket name is a valid (known) bucket.
- * @param bucket the name of the bucket
- * @returns true if the bucket is valid, false otherwise
- */
-var isValidBucket = function (bucket) {
-  if (bucket) {
-    for (var key in BUCKETS) {
-      if (BUCKETS[key] === bucket.toLowerCase()) {
-        return true;
-      }
-    }
-  }
-  return false;
-};
-
-/**
- * Creates a Minio bucket with the given name
- * @param bucket the name of the bucket
- * @returns a promise that resolves if the bucket was created successfully
- */
-var makeBucket = function (bucket) {
-  return isMockService() ? true : minioClient.makeBucket(bucket);
-};
-
-/**
- * Checks if the provided bucket name exists on Minio
- * @param bucket the name of the bucket
- * @returns a promise that resolves with true if the bucket exists, false otherwise
- */
-var bucketExists = function (bucket) {
-  return isMockService() ? Promise.resolve(() => { return true;}) : minioClient.bucketExists(bucket);
-};
-
-/**
- * Save a file from disk to Minio at a specific object name.
- * @param bucket the Minio bucket
- * @param objectName the target path/name in Minio
- * @param pathOnDisk the path to the file on the local disk
- */
-var putFileDirect = function (bucket, objectName, pathOnDisk) {
-  if (isMockService()) return Promise.resolve(true);
-  if (isValidBucket(bucket)) {
-    return bucketExists(bucket)
-      .then(function (exists) {
-        if (!exists) {
-          return makeBucket(bucket);
-        }
-      })
-      .then(function () {
-        return minioClient.fPutObject(bucket, objectName, pathOnDisk);
-      });
-  } else {
-    return Promise.reject('[' + bucket + '] is not a valid bucket');
-  }
-};
-exports.putFileDirect = putFileDirect;
-
-/**
  * Delete a file from Minio.
  * @param bucket the Minio bucket
  * @param projectCode a project code

@@ -165,7 +165,6 @@ function buildParamsMiddleware(swaggerPath, method, operation, paramDefs) {
 function createSwaggerRouter(spec, controllerDirs) {
   const router      = express.Router();
   const controllers = loadControllers(controllerDirs);
-  const uploadDir   = process.env.UPLOAD_DIRECTORY || './uploads/';
 
   for (const [swaggerPath, pathItem] of Object.entries(spec.paths || {})) {
     const expressPath    = toExpressPath(swaggerPath);

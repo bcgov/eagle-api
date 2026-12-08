@@ -50,8 +50,6 @@ env:
   DEMI_PUSH_OPT_IN_KINDS: "users,groups,inspections,inspection-elements,inspection-items"
   ANALYTICS_API_URL: "https://demi-apim-prod.azure-api.net/analytics"
   ANALYTICS_AUDIT_URL: "https://demi-apim-prod.azure-api.net/analytics-machine"
-  # Temp directory for uploads (no PVC mounted)
-  UPLOAD_DIRECTORY: "/tmp/"
 
 keycloak:
   url: "https://loginproxy.gov.bc.ca/auth"
