@@ -6,15 +6,14 @@ API for acting as a central authenticated data service for all EPIC front-ends
 
 ## Documentation
 
-All documentation has been consolidated in the [Eagle Documentation Wiki](https://github.com/bcgov/eagle-dev-guides/wiki):
+The EAO documentation site holds the guides for this repository: https://docs-prod-fghdb3gjf6cehmdk.a01.azurefd.net (IDIR sign-in required). Pages:
 
-* **[API Architecture](https://github.com/bcgov/eagle-dev-guides/wiki/API-Architecture)** - Service map, routing patterns, and request flow
-* **[Configuration Management](https://github.com/bcgov/eagle-dev-guides/wiki/Configuration-Management)** - ConfigService pattern and environment variables
-* **[Analytics Architecture](https://github.com/bcgov/eagle-dev-guides/wiki/Analytics-Architecture)** - eagle-analytics integration
-* **[API Deployment](https://github.com/bcgov/eagle-dev-guides/wiki/API-Deployment)** - Deployment workflows and procedures
-* **[Deployment Pipeline](https://github.com/bcgov/eagle-dev-guides/wiki/Deployment-Pipeline)** - CI/CD workflows and image tagging
-* **[Rollback Procedures](https://github.com/bcgov/eagle-dev-guides/wiki/Rollback-Procedures)** - How to rollback deployments
-* **[Troubleshooting](https://github.com/bcgov/eagle-dev-guides/wiki/Troubleshooting)** - Common issues and solutions
+* `/eagle-api/` - Service map, routing patterns, and request flow
+* `/platform/configuration-management/` - ConfigService pattern and environment variables
+* `/analytics/` - eagle-analytics integration
+* `/platform/deployment-pipeline/` - Deployment workflows, CI/CD and image tagging
+* `/platform/runbooks/rollback-procedures/` - How to rollback deployments
+* `/platform/troubleshooting/` - Common issues and solutions
 
 ## Related projects
 
@@ -28,7 +27,6 @@ These projects comprise EAO EPIC:
 * <https://github.com/bcgov/eagle-mobile-inspections>
 * <https://github.com/bcgov/eagle-reports>
 * <https://github.com/bcgov/eagle-helper-pods>
-* <https://github.com/bcgov/eagle-dev-guides>
 * <https://github.com/bcgov/eao-nginx> (rproxy reverse proxy)
 * <https://github.com/digitalspace/eagle-analytics> (analytics service)
 
@@ -104,7 +102,7 @@ Tests use **Mocha + Chai**. Test files are in the `test/` directory.
 
 ## Deployment
 
-For deployment procedures, Helm charts, and CI/CD workflows, see the [Deployment Guide](https://github.com/bcgov/eagle-dev-guides/wiki/Deployment-Pipeline) in the Eagle documentation wiki.
+For deployment procedures, Helm charts, and CI/CD workflows, see `/platform/deployment-pipeline/` on the documentation site.
 
 ## Database
 
