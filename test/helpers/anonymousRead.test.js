@@ -1,6 +1,6 @@
 /**
  * The allow-list itself, read off the real swagger rather than a fixture, so widening it has to fail
- * here first. Why each entry is on it: wiki, API-Architecture, "Anonymous reads on protected routes".
+ * here first. Why each entry is on it: docs site /eagle-api/, "Anonymous reads on protected routes".
  */
 const { expect } = require('chai');
 const fs = require('fs');
