@@ -1,16 +1,5 @@
 'use strict';
 
-/**
- * job.js — Async Jobs Controller
- *
- * Read-only API over background jobs already in the Agenda queue.
- * Sysadmin may read any job regardless of owner; others only their own.
- *
- * Flow:
- *   GET    /api/jobs/:jobId          – owner or sysadmin
- *   GET    /api/jobs/:jobId/download – owner or sysadmin
- */
-
 const { ObjectId } = require('mongodb');
 const defaultLog = require('winston').loggers.get('default');
 const { getAgenda } = require('../helpers/jobQueue');
@@ -32,11 +21,9 @@ exports.protectedOptions = function (args, res) {
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 /**
- * Maps an Agenda job document to a safe API-response shape.
- * @param {object} job - Agenda Job instance
+ * Maps a job from agenda.queryJobs() to a safe API-response shape.
  */
-function formatJob(job) {
-  const a = job.attrs;
+function formatJob(a) {
 
   let status = 'queued';
   if (a.failedAt)            status = 'failed';
@@ -72,80 +59,72 @@ function userId(authPayload) {
   return authPayload?.sub || authPayload?.preferred_username || 'unknown';
 }
 
+/**
+ * Returns the job when the caller queued it or is a sysadmin, else null.
+ */
+async function findVisibleJob(jobId, authPayload) {
+  // The backend matches only a string `id`; any other key or type is ignored and returns every job.
+  const { jobs } = await getAgenda().queryJobs({ id: jobId });
+  const job = jobs[0];
+  if (!job || (job.data?.requestedBy !== userId(authPayload) && !hasSysadmin(authPayload))) {
+    return null;
+  }
+  return job;
+}
+
 // ── Endpoints ────────────────────────────────────────────────────────────────
 
-/**
- * GET /api/jobs/:jobId
- *
- * Returns current status of a single job.
- */
+/** GET /api/jobs/:jobId */
 exports.getJobStatus = async function (args, res) {
   const authPayload = args.swagger.params.auth_payload;
   const jobId = args.swagger.params.jobId.value;
-  const requestedBy = userId(authPayload);
 
-  let jobObjId;
   try {
-    jobObjId = new ObjectId(jobId);
+    new ObjectId(jobId);
   } catch {
     return res.status(400).json({ message: 'Invalid jobId.' });
   }
 
   try {
-    const agenda = getAgenda();
-    const jobs = await agenda.jobs({ _id: jobObjId });
-
-    // Owner always sees their job; sysadmin sees any job.
-    if (!jobs.length || (jobs[0].attrs.data?.requestedBy !== requestedBy && !hasSysadmin(authPayload))) {
+    const job = await findVisibleJob(jobId, authPayload);
+    if (!job) {
       return res.status(404).json({ message: 'Job not found.' });
     }
 
-    return res.json(formatJob(jobs[0]));
+    return res.json(formatJob(job));
   } catch (err) {
     defaultLog.error(`[job] getJobStatus error: ${err.message}`);
     return res.status(500).json({ message: 'Failed to get job status.' });
   }
 };
 
-/**
- * GET /api/jobs/:jobId/download
- *
- * Streams the CSV result for a completed job.
- */
+/** GET /api/jobs/:jobId/download */
 exports.downloadJobResult = async function (args, res) {
   const authPayload = args.swagger.params.auth_payload;
   const jobId = args.swagger.params.jobId.value;
-  const requestedBy = userId(authPayload);
 
-  let jobObjId;
   try {
-    jobObjId = new ObjectId(jobId);
+    new ObjectId(jobId);
   } catch {
     return res.status(400).json({ message: 'Invalid jobId.' });
   }
 
   try {
-    const agenda = getAgenda();
-    const jobs = await agenda.jobs({ _id: jobObjId });
-
-    // Owner always sees their job; sysadmin sees any job.
-    if (!jobs.length || (jobs[0].attrs.data?.requestedBy !== requestedBy && !hasSysadmin(authPayload))) {
+    const job = await findVisibleJob(jobId, authPayload);
+    if (!job) {
       return res.status(404).json({ message: 'Job not found.' });
     }
 
-    const job = jobs[0];
-    const a = job.attrs;
-
-    if (a.failedAt) {
-      return res.status(422).json({ message: 'Job failed.', error: a.failReason || null });
+    if (job.failedAt) {
+      return res.status(422).json({ message: 'Job failed.', error: job.failReason || null });
     }
 
-    if (!a.lastFinishedAt) {
-      const status = a.lockedAt ? 'running' : 'queued';
+    if (!job.lastFinishedAt) {
+      const status = job.lockedAt ? 'running' : 'queued';
       return res.status(202).json({ message: 'Job not yet complete.', status });
     }
 
-    const result = a.data?.result;
+    const result = job.data?.result;
     if (!result) {
       return res.status(500).json({ message: 'Job result unavailable.' });
     }

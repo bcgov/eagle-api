@@ -45,8 +45,9 @@
     "demi:repush": "node scripts/demi-repush.js"
   },
   "dependencies": {
+    "@agendajs/mongo-backend": "4.0.5",
     "@azure/monitor-opentelemetry": "^1.19.0",
-    "agenda": "5.0.0",
+    "agenda": "6.2.8",
     "clamscan": "^2.4.0",
     "csv": "~5.1.1",
     "express": "^4.21.2",
