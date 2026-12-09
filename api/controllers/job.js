@@ -1,16 +1,5 @@
 'use strict';
 
-/**
- * job.js — Async Jobs Controller
- *
- * Read-only API over background jobs already in the Agenda queue.
- * Sysadmin may read any job regardless of owner; others only their own.
- *
- * Flow:
- *   GET    /api/jobs/:jobId          – owner or sysadmin
- *   GET    /api/jobs/:jobId/download – owner or sysadmin
- */
-
 const { ObjectId } = require('mongodb');
 const defaultLog = require('winston').loggers.get('default');
 const { getAgenda } = require('../helpers/jobQueue');
@@ -85,11 +74,7 @@ async function findVisibleJob(jobId, authPayload) {
 
 // ── Endpoints ────────────────────────────────────────────────────────────────
 
-/**
- * GET /api/jobs/:jobId
- *
- * Returns current status of a single job.
- */
+/** GET /api/jobs/:jobId */
 exports.getJobStatus = async function (args, res) {
   const authPayload = args.swagger.params.auth_payload;
   const jobId = args.swagger.params.jobId.value;
@@ -113,11 +98,7 @@ exports.getJobStatus = async function (args, res) {
   }
 };
 
-/**
- * GET /api/jobs/:jobId/download
- *
- * Streams the CSV result for a completed job.
- */
+/** GET /api/jobs/:jobId/download */
 exports.downloadJobResult = async function (args, res) {
   const authPayload = args.swagger.params.auth_payload;
   const jobId = args.swagger.params.jobId.value;
