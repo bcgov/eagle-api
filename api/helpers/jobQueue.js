@@ -5,13 +5,9 @@
 
 const { Agenda } = require('agenda');
 const { MongoBackend } = require('@agendajs/mongo-backend');
-const { PDFDocument } = require('pdf-lib');
-const fs = require('fs');
-const path = require('path');
 const mongoose = require('mongoose');
 const { dbConnection, credentials } = require('../../app_helper');
 const { exportProjectDocs } = require('./export-docs-helper');
-const MinioController = require('./minio');
 const defaultLog = require('winston').loggers.get('default');
 
 /**
@@ -59,14 +55,8 @@ async function startJobQueue() {
 
   // ── Job definitions ────────────────────────────────────────────────────────
 
-  /**
-   * project-doc-export
-   *
-   * Exports all documents for an EPIC project to a CSV string and stores the
-   * result back into job.attrs.data.result for later download.
-   *
-   * data: { projectId: string, includeAll: boolean, requestedBy: string, requestedAt: string }
-   */
+  // Writes the project's document CSV into job.attrs.data.result for the download route.
+  // data: { projectId, includeAll, requestedBy, requestedAt }
   agenda.define('project-doc-export', async (job) => {
     const { projectId, includeAll } = job.attrs.data;
     defaultLog.info(`[jobQueue] project-doc-export started: projectId=${projectId}`);
@@ -83,8 +73,6 @@ async function startJobQueue() {
 
     defaultLog.info(`[jobQueue] project-doc-export completed: projectId=${projectId}`);
   }, { concurrency: 5 });
-
-
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
