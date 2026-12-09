@@ -1,25 +1,10 @@
 'use strict';
 
-/**
- * jobQueue.js
- *
- * Agenda-based job queue backed by MongoDB.
- * Agenda opens its own MongoDB connection (driver version mismatch with Mongoose
- * prevents sharing the existing connection). exportProjectDocs still uses
- * mongoose.connection.db for queries.
- *
- * Multi-pod safety: Agenda claims jobs atomically via findOneAndUpdate
- * ({lockedAt: null}). Only one pod runs each job regardless of how many pods
- * are running. If a pod crashes mid-job, Agenda re-queues after lockLifetime
- * (5 min) so another pod can pick it up.
- *
- * Usage:
- *   const { startJobQueue, getAgenda } = require('./jobQueue');
- *   await startJobQueue();      // call once after mongoose connects
- *   const agenda = getAgenda(); // use anywhere after that
- */
+// Agenda opens its own connection from buildAgendaUri(), so agenda.stop() closes only that one,
+// never mongoose's. Jobs are claimed atomically, so several pods can share the queue.
 
 const { Agenda } = require('agenda');
+const { MongoBackend } = require('@agendajs/mongo-backend');
 const { PDFDocument } = require('pdf-lib');
 const fs = require('fs');
 const path = require('path');
@@ -67,10 +52,7 @@ function getAgenda() {
  */
 async function startJobQueue() {
   agenda = new Agenda({
-    db: {
-      address: buildAgendaUri(),
-      collection: 'agendaJobs',
-    },
+    backend: new MongoBackend({ address: buildAgendaUri(), collection: 'agendaJobs' }),
     processEvery: '5 seconds',
     defaultLockLifetime: 5 * 60 * 1000, // 5 min — restart stuck jobs
   });
@@ -85,7 +67,7 @@ async function startJobQueue() {
    *
    * data: { projectId: string, includeAll: boolean, requestedBy: string, requestedAt: string }
    */
-  agenda.define('project-doc-export', { concurrency: 5 }, async (job) => {
+  agenda.define('project-doc-export', async (job) => {
     const { projectId, includeAll } = job.attrs.data;
     defaultLog.info(`[jobQueue] project-doc-export started: projectId=${projectId}`);
 
@@ -100,13 +82,13 @@ async function startJobQueue() {
     await job.save();
 
     defaultLog.info(`[jobQueue] project-doc-export completed: projectId=${projectId}`);
-  });
+  }, { concurrency: 5 });
 
 
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
-  // Graceful shutdown — stops processing new jobs and waits for running ones.
+  // Shutdown: stops polling and unlocks held jobs; running jobs are not awaited.
   process.once('SIGTERM', async () => {
     try {
       await agenda.stop();

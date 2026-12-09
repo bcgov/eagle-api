@@ -12,12 +12,10 @@ const sysadmin = sub => ({ sub, preferred_username: sub + '-login', realm_access
 
 // A finished export queued by the user whose Keycloak sub is "owner".
 const finishedExport = () => ({
-  attrs: {
-    _id: JOB_ID,
-    name: 'project-doc-export',
-    lastFinishedAt: new Date('2026-10-01T00:00:00Z'),
-    data: { requestedBy: 'owner', result: { csv: CSV, filename: 'export.csv' } }
-  }
+  _id: JOB_ID,
+  name: 'project-doc-export',
+  lastFinishedAt: new Date('2026-10-01T00:00:00Z'),
+  data: { requestedBy: 'owner', result: { csv: CSV, filename: 'export.csv' } }
 });
 
 describe('job routes: owner or sysadmin only', () => {
@@ -26,7 +24,7 @@ describe('job routes: owner or sysadmin only', () => {
 
   beforeEach(() => {
     // job.js destructures getAgenda on load, so stub first and load it fresh.
-    sinon.stub(jobQueue, 'getAgenda').returns({ jobs: sinon.stub().resolves([finishedExport()]) });
+    sinon.stub(jobQueue, 'getAgenda').returns({ queryJobs: sinon.stub().resolves({ jobs: [finishedExport()], total: 1 }) });
     delete require.cache[JOB];
     job = require(JOB);
     res = { status: sinon.stub().returnsThis(), json: sinon.stub(), send: sinon.stub(), setHeader: sinon.stub() };
