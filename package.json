@@ -62,7 +62,6 @@
     "mongodb": "^7.0.0",
     "mongoose": "^9.11.4",
     "multer": "^2.5.0",
-    "pdf-lib": "^1.17.1",
     "qs": "^6.16.1",
     "sharp": "~0.35.5",
     "stream-transform": "^2.1.3",
