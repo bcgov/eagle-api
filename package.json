@@ -59,7 +59,7 @@
     "migrate-mongo": "^14.0.7",
     "mime-types": "^2.1.35",
     "minio": "~7.0.8",
-    "mongodb": "^7.0.0",
+    "mongodb": "^7.9.0",
     "mongoose": "^9.11.4",
     "multer": "^2.5.0",
     "qs": "^6.16.1",
