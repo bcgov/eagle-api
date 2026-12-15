@@ -23,7 +23,7 @@ service:
 routerTimeout: 60s
 
 route:
-  # Off by default so prod, which never renders a chart Route, cannot forget to opt out.
+  # Off by default so prod, which does not use this Route, cannot forget to opt out.
   enabled: false
   host: ""  # Set in values-{env}.yaml
   path: "/api"  # eagle-public Route on the same host owns /, so this Route needs its own path

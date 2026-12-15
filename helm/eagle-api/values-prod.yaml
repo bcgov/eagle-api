@@ -6,8 +6,8 @@ image:
   tag: prod
 
 route:
-  # Prod renders no chart Route. No host on purpose: enabling this must also supply a host and
-  # a certificate.
+  # Off on prod: turning it on needs a host and a certificate, and an `eagle-api` Route this
+  # release does not own makes `helm upgrade` fail while the image still rolls.
   enabled: false
 
 directRoute:
