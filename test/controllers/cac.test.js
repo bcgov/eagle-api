@@ -18,7 +18,7 @@ describe('CAC Controller', () => {
   let cacUserModel;
   let cacUserSaveStub;
 
-  // CACUser must act as a constructor AND carry static find/delete methods.
+  // CACUser must act as a constructor AND carry a static findOne.
   function createMockCACUser(saveResult) {
     cacUserSaveStub = sinon.stub().resolves(
       saveResult || { _id: VALID_MEMBER_ID, email: 'test@example.com' }
@@ -33,7 +33,6 @@ describe('CAC Controller', () => {
     }
 
     MockCACUser.findOne    = sinon.stub();
-    MockCACUser.deleteOne  = sinon.stub().resolves();
 
     return MockCACUser;
   }
@@ -44,12 +43,6 @@ describe('CAC Controller', () => {
         params: {
           projId: { value: VALID_PROJ_ID },
           cac:    { value: { email: 'test@example.com', name: 'Test User' } },
-          member: { value: { _id: VALID_MEMBER_ID, email: 'test@example.com' } },
-          data:   { value: { cacEmail: 'cac@example.com' } },
-          auth_payload: {
-            realm_access:       { roles: ['sysadmin'] },
-            preferred_username: 'testuser'
-          },
           ...paramOverrides
         }
       }
@@ -60,7 +53,6 @@ describe('CAC Controller', () => {
     res = { status: sinon.stub().returnsThis(), json: sinon.stub() };
 
     projectModel = {
-      updateOne:        sinon.stub(),
       findOneAndUpdate: sinon.stub()
     };
 
@@ -126,6 +118,13 @@ describe('CAC Controller', () => {
       expect(Utils.recordAction.calledWith('Post', 'ProjectCACMember', 'public')).to.be.true;
     });
 
+    it('sends the welcome email with the project name and the member address', async () => {
+      cacUserModel.findOne.resolves({ _id: VALID_MEMBER_ID, email: 'test@example.com' });
+      projectModel.findOneAndUpdate.resolves({ currentLegislationYear: 'legislation_2002', legislation_2002: { name: 'Site C' } });
+      await cac.publicCACSignUp(makeArgs(), res);
+      expect(Email.sendCACWelcomeEmail.args).to.deep.equal([['Site C', 'test@example.com']]);
+    });
+
     it('returns 500 and logs error when CACUser.findOne throws (regression: was unprotected)', async () => {
       cacUserModel.findOne.rejects(new Error('DB error'));
       await cac.publicCACSignUp(makeArgs(), res);
@@ -143,54 +142,8 @@ describe('CAC Controller', () => {
   });
 
   // ---------------------------------------------------------------------------
-  describe('publicCACRemoveMember', () => {
-    it('returns 400 for invalid projId', async () => {
-      await cac.publicCACRemoveMember(makeArgs({ projId: { value: 'bad' } }), res);
-      expect(res.status.calledWith(400)).to.be.true;
-    });
-
-    it('returns 404 when member is not found', async () => {
-      cacUserModel.findOne.resolves(null);
-      await cac.publicCACRemoveMember(makeArgs(), res);
-      expect(res.status.calledWith(404)).to.be.true;
-    });
-
-    it('returns 200 and records Delete action on success', async () => {
-      cacUserModel.findOne.resolves({ _id: VALID_MEMBER_ID, email: 'test@example.com' });
-      projectModel.updateOne.resolves({ modifiedCount: 1 });
-      await cac.publicCACRemoveMember(makeArgs(), res);
-      expect(res.status.calledWith(200)).to.be.true;
-      expect(Utils.recordAction.calledWith('Delete', 'CACMemberFromProject', 'public')).to.be.true;
-    });
-
-    it('returns 400 and logs error when DB throws', async () => {
-      cacUserModel.findOne.rejects(new Error('timeout'));
-      await cac.publicCACRemoveMember(makeArgs(), res);
-      expect(res.status.calledWith(400)).to.be.true;
-      expect(defaultLog.error.called).to.be.true;
-    });
-
-    it('logs the member id, never the submitted address', async () => {
-      cacUserModel.findOne.resolves({ _id: VALID_MEMBER_ID, email: 'test@example.com' });
-      projectModel.updateOne.resolves({ modifiedCount: 1 });
-      await cac.publicCACRemoveMember(makeArgs(), res);
-      expect(JSON.stringify(defaultLog.info.args)).to.not.include('test@example.com');
-    });
-
-    it('logs a miss without the submitted address', async () => {
-      cacUserModel.findOne.resolves(null);
-      await cac.publicCACRemoveMember(makeArgs(), res);
-      expect(JSON.stringify(defaultLog.info.args)).to.not.include('test@example.com');
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Both routes are anonymous: a body field shaped as a query operator must not reach CACUser.
+  // Sign-up is anonymous: a body field shaped as a query operator must not reach CACUser.
   describe('anonymous input that could steer the member query', () => {
-    const handlers = {
-      publicCACSignUp: cac.publicCACSignUp,
-      publicCACRemoveMember: cac.publicCACRemoveMember
-    };
     const badInput = {
       'an operator object as email': { cac: { value: { email: { $ne: '' } } } },
       'a regex object as email': { cac: { value: { email: { $regex: '.*' } } } },
@@ -202,39 +155,34 @@ describe('CAC Controller', () => {
       'a 12-character project id': { projId: { value: 'abcdefghijkl' } }
     };
 
-    Object.entries(handlers).forEach(([name, handler]) => {
-      Object.entries(badInput).forEach(([label, overrides]) => {
-        it(`${name} refuses ${label} with 400 before any query`, async () => {
-          await handler(makeArgs(overrides), res);
+    Object.entries(badInput).forEach(([label, overrides]) => {
+      it(`refuses ${label} with 400 before any query`, async () => {
+        await cac.publicCACSignUp(makeArgs(overrides), res);
 
-          expect(res.status.args).to.deep.equal([[400]]);
-          expect(cacUserModel.findOne.called, 'CACUser queried').to.be.false;
-          expect(cacUserModel.deleteOne.called, 'CACUser deleted').to.be.false;
-        });
+        expect(res.status.args).to.deep.equal([[400]]);
+        expect(cacUserModel.findOne.called, 'CACUser queried').to.be.false;
       });
+    });
 
-      it(`${name} looks the member up by the trimmed address string`, async () => {
-        cacUserModel.findOne.resolves({ _id: VALID_MEMBER_ID, email: 'test@example.com' });
-        projectModel.findOneAndUpdate.resolves(null);
-        projectModel.updateOne.resolves({ modifiedCount: 1 });
+    it('looks the member up by the trimmed address string', async () => {
+      cacUserModel.findOne.resolves({ _id: VALID_MEMBER_ID, email: 'test@example.com' });
+      projectModel.findOneAndUpdate.resolves(null);
 
-        await handler(makeArgs({ cac: { value: { email: '  test@example.com ' } } }), res);
+      await cac.publicCACSignUp(makeArgs({ cac: { value: { email: '  test@example.com ' } } }), res);
 
-        expect(res.status.args).to.deep.equal([[200]]);
-        expect(cacUserModel.findOne.firstCall.args[0].email).to.equal('test@example.com');
-      });
+      expect(res.status.args).to.deep.equal([[200]]);
+      expect(cacUserModel.findOne.firstCall.args[0].email).to.equal('test@example.com');
+    });
 
-      it(`${name} accepts an email of exactly 254 characters`, async () => {
-        const email = `${'a'.repeat(242)}@example.com`;
-        cacUserModel.findOne.resolves({ _id: VALID_MEMBER_ID, email });
-        projectModel.findOneAndUpdate.resolves(null);
-        projectModel.updateOne.resolves({ modifiedCount: 1 });
+    it('accepts an email of exactly 254 characters', async () => {
+      const email = `${'a'.repeat(242)}@example.com`;
+      cacUserModel.findOne.resolves({ _id: VALID_MEMBER_ID, email });
+      projectModel.findOneAndUpdate.resolves(null);
 
-        await handler(makeArgs({ cac: { value: { email } } }), res);
+      await cac.publicCACSignUp(makeArgs({ cac: { value: { email } } }), res);
 
-        expect(res.status.args).to.deep.equal([[200]]);
-        expect(cacUserModel.findOne.firstCall.args[0].email).to.equal(email);
-      });
+      expect(res.status.args).to.deep.equal([[200]]);
+      expect(cacUserModel.findOne.firstCall.args[0].email).to.equal(email);
     });
   });
 });

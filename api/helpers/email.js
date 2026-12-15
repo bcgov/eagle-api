@@ -3,7 +3,6 @@
 const winston = require('winston');
 const defaultLog = winston.loggers.get('default');
 
-const _publicServiceEndpoint = process.env.API_HOSTNAME !== undefined ? ('https://' + process.env.API_HOSTNAME + '/') : 'http://localhost:4300/';
 const _GETOK_endpoint = process.env.GETOK_ENDPOINT || 'https://dev.oidc.gov.bc.ca/auth/realms/jbd6rnxw/protocol/openid-connect/token';
 const _GETOK_CLIENTID = process.env._GETOK_CLIENTID || null;
 const _GETOK_CLIENT_SECRET = process.env._GETOK_CLIENT_SECRET || null;
@@ -27,20 +26,16 @@ const checkConfig = function () {
 exports.checkConfig = checkConfig;
 
 
-exports.sendCACWelcomeEmail = async function (projectId, projectName, email) {
+exports.sendCACWelcomeEmail = async function (projectName, email) {
   // Set/Get the template
   let emailTemplate = {
     "bodyType": "text",
-    "body": "Thank you for signing up to be a member of the Community Advisory Committee. You are now set up to receive emails from the Environmental Assessment Office regarding {{ projectName }} project.\r\n\r\nYou will receive updates and information straight to your inbox. We will keep you up to date on process milestones, when and where key documents are posted, information on public comment periods, and any other engagement opportunities.\r\n\r\nYou will be hearing from us soon regarding the next steps in the environmental assessment process and how you can provide your input on the potential effects of the project on the community.\r\n\r\nWe also recommend that you check out the project on our project information centre here: https://projects.eao.gov.bc.ca/.\r\n\r\nYou can learn more about the environmental assessment process in general and access guidance materials and policies here: https://www2.gov.bc.ca/gov/content/environment/natural-resource-stewardship/environmental-assessments/guidance-documents\r\n\r\nIf at any time you want to unsubscribe, click the link below.\r\n\r\n{{ unsubcribeHost }}cac-unsubscribe;project={{ projectNameEncoded }};projectId={{ projectId }};email={{ email }} \r\n\r\nWe look forward to engaging with you on this project.\r\n\r\nSincerely,\r\n\r\nThe project team at the Environmental Assessment Office\r\n\r\nThis is an automatically generated email, please do not reply.\r\n\r\n",
+    "body": "Thank you for signing up to be a member of the Community Advisory Committee. You are now set up to receive emails from the Environmental Assessment Office regarding {{ projectName }} project.\r\n\r\nYou will receive updates and information straight to your inbox. We will keep you up to date on process milestones, when and where key documents are posted, information on public comment periods, and any other engagement opportunities.\r\n\r\nYou will be hearing from us soon regarding the next steps in the environmental assessment process and how you can provide your input on the potential effects of the project on the community.\r\n\r\nWe also recommend that you check out the project on our project information centre here: https://projects.eao.gov.bc.ca/.\r\n\r\nYou can learn more about the environmental assessment process in general and access guidance materials and policies here: https://www2.gov.bc.ca/gov/content/environment/natural-resource-stewardship/environmental-assessments/guidance-documents\r\n\r\nIf at any time you want to unsubscribe, email EAO.EPICsystem@gov.bc.ca.\r\n\r\nWe look forward to engaging with you on this project.\r\n\r\nSincerely,\r\n\r\nThe project team at the Environmental Assessment Office\r\n\r\nThis is an automatically generated email, please do not reply.\r\n\r\n",
     "contexts": [
       {
         "to": [email],
         "context": {
-          "projectName": projectName,
-          "projectNameEncoded": encodeURIComponent(projectName),
-          "projectId": projectId,
-          "unsubcribeHost": _publicServiceEndpoint,
-          "email": email
+          "projectName": projectName
         }
       }
     ],
