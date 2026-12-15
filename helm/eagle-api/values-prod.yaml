@@ -44,8 +44,6 @@ resources:
 env:
   LOG_LEVEL: "error"
   API_HOSTNAME: projects.eao.gov.bc.ca
-  CHES_ENDPOINT: "https://ches.api.gov.bc.ca/api/v1"
-  GETOK_ENDPOINT: "https://sso.pathfinder.gov.bc.ca"
   DEMI_API_BASE: "https://demi-apim-prod.azure-api.net/machine"
   DEMI_PUSH_OPT_IN_KINDS: "users,groups,inspections,inspection-elements,inspection-items"
   ANALYTICS_API_URL: "https://demi-apim-prod.azure-api.net/analytics"
@@ -71,10 +69,6 @@ secrets:
     accessKeyKey: user_account
     secretKeyKey: password
     bucketKey: bucket_name
-  ches:
-    name: getok-secret
-    clientIdKey: CLIENTID
-    clientSecretKey: CLIENT_SECRET
   frontDoorId:
     name: eagle-api-front-door
     key: FRONT_DOOR_ID

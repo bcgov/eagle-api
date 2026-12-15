@@ -97,12 +97,6 @@ env:
   # deployment.yaml for every environment, so this default must be too.
   OTEL_SERVICE_NAME: "eagle-api"
 
-  
-  # External Services
-  CHES_ENDPOINT: ""  # Set in values-{env}.yaml
-  GETOK_ENDPOINT: ""  # Set in values-{env}.yaml
-
-
 # Optional per-environment secrets (eagle-api-appinsights, demi-push-secret) are wired in deployment.yaml.
 # unset means Azure Monitor stays off).
 secrets:
@@ -117,11 +111,6 @@ secrets:
     accessKeyKey: MINIO_ACCESS_KEY
     secretKeyKey: MINIO_SECRET_KEY
     bucketKey: MINIO_BUCKET_NAME
-  
-  ches:
-    name: getok-secret
-    clientIdKey: _GETOK_CLIENTID
-    clientSecretKey: _GETOK_CLIENT_SECRET
 
   # Optional. Set per-env (like smokeApiKey) to a secret holding the Azure Front Door profile GUID.
   # Unset means the rate limiter keys on req.ip, which is correct wherever Front Door is not in front.
