@@ -42,11 +42,8 @@ var express_server;
 
 var defaultLog = app_helper.defaultLog;
 
-// Increase postbody sizing.
-// `text/plain` is parsed as JSON as well. That was added for Typesense's SearchClient, which sent
-// multi_search bodies as text/plain to dodge a CORS preflight; Typesense is gone, but the parsing
-// stays because it is a request-handling behaviour of the whole API and some other client may rely
-// on it. Narrow it deliberately, with callers checked, rather than as cleanup.
+// text/plain is parsed as JSON too; some client may send JSON as text/plain to skip a CORS
+// preflight. Narrow it only after checking callers.
 app.use(express.json({ limit: '10mb', type: ['application/json', 'text/plain'] }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
@@ -57,9 +54,7 @@ app.disable('x-powered-by');
 // an in-cluster caller could, and nothing here guards that.
 app.set('trust proxy', 'loopback, linklocal, uniquelocal');
 
-// Enable CORS
-// Reflect the requesting origin instead of '*' so that credentialed requests
-// (those carrying an Authorization header) are accepted by all browsers.
+// CORS: reflect the requesting origin, not '*', so browsers accept credentialed requests.
 app.use(function (req, res, next) {
   defaultLog.info(`${req.method} ${req.url}`);
 
@@ -115,9 +110,8 @@ app.get('/api/health', function (req, res) {
 
 app.use(require('./api/middleware/edgeOnly'));
 
-// Analytics proxy — forwards /analytics/* to a local eagle-analytics service.
-// In production, nginx routes /analytics directly. This route serves local dev
-// where proxy.conf.js sends /analytics to eagle-api.
+// Local dev only: proxy.conf.js sends /analytics here, and this forwards it to a local
+// eagle-analytics service.
 var analyticsTarget = process.env.ANALYTICS_SERVICE_URL || 'http://localhost:3001';
 app.use('/analytics', function (req, res) {
   var targetUrl = analyticsTarget + '/analytics' + req.url;
@@ -152,9 +146,8 @@ if (hostname !== 'localhost:3000') {
 swaggerSpec.host = hostname;
 app.use('/api/docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
-// Rate limiter — applied before the auto-wired router so it runs on all /api routes.
-// NOTE: health check at /api/health is registered above and responds before reaching
-// this limiter, so health probes are not counted against the rate limit.
+// Before the router so it covers every /api route. /api/health is registered above it, so
+// health probes are not counted.
 const globalLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 200,
@@ -170,9 +163,6 @@ app.use('/api', globalLimiter);
 const projectRedirectMiddleware = require('./api/middleware/projectRedirect');
 app.use(projectRedirectMiddleware());
 
-// Auto-wired API router — reads swagger.yaml and registers one Express route per
-// operation, populates req.swagger.params, enforces Bearer auth, and calls the
-// matching controller function.
 app.use('/api', createRouter(swaggerSpec, [path.join(__dirname, 'api/controllers')]));
 
 app.use(require('./api/middleware/errorHandler'));
@@ -199,12 +189,6 @@ if (process.env.NODE_ENV !== 'test') {
 
     express_server = app.listen(api_default_port, '0.0.0.0', function() {
       defaultLog.info('Started server on port ' + api_default_port);
-      // Run startup configuration checks for email helper
-      try {
-        require('./api/helpers/email').checkConfig();
-      } catch (err) {
-        defaultLog.error('Failed to run email config check:', err.message);
-      }
     });
   }).catch(function (err) {
     // loadMongoose() already retried and exited on exhaustion, but catch any
@@ -214,9 +198,8 @@ if (process.env.NODE_ENV !== 'test') {
   });
 }
 
-// Log unhandled rejections but let the process survive.
-// Mongoose auto-reconnects on transient MongoDB errors (timeouts, topology
-// changes).  Crashing here caused 90+ pod restarts per week in production.
+// Log and survive: Mongoose reconnects after transient MongoDB errors, and a crash here
+// would restart the pod for each one.
 process.on('unhandledRejection', function(reason) {
   defaultLog.error('Unhandled Rejection:', reason);
 });

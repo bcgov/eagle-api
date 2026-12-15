@@ -23,9 +23,7 @@ service:
 routerTimeout: 60s
 
 route:
-  # OFF BY DEFAULT, and the default is the safety. Production is the one environment where a route
-  # from this chart is never right — `prod-external` already serves that host through rproxy and
-  # carries its certificate — so prod must not have to remember to opt out. dev and test opt IN.
+  # Off by default so prod, which does not use this Route, cannot forget to opt out.
   enabled: false
   host: ""  # Set in values-{env}.yaml
   path: "/api"  # eagle-public Route on the same host owns /, so this Route needs its own path
@@ -97,14 +95,7 @@ env:
   # deployment.yaml for every environment, so this default must be too.
   OTEL_SERVICE_NAME: "eagle-api"
 
-  
-  # External Services
-  CHES_ENDPOINT: ""  # Set in values-{env}.yaml
-  GETOK_ENDPOINT: ""  # Set in values-{env}.yaml
-
-
 # Optional per-environment secrets (eagle-api-appinsights, demi-push-secret) are wired in deployment.yaml.
-# unset means Azure Monitor stays off).
 secrets:
   mongodb:
     name: eagle-api-mongodb
@@ -117,23 +108,12 @@ secrets:
     accessKeyKey: MINIO_ACCESS_KEY
     secretKeyKey: MINIO_SECRET_KEY
     bucketKey: MINIO_BUCKET_NAME
-  
-  ches:
-    name: getok-secret
-    clientIdKey: _GETOK_CLIENTID
-    clientSecretKey: _GETOK_CLIENT_SECRET
 
-  # Optional. Set per-env (like smokeApiKey) to a secret holding the Azure Front Door profile GUID.
-  # Unset means the rate limiter keys on req.ip, which is correct wherever Front Door is not in front.
-  # frontDoorId:
-  #   name: eagle-api-front-door
-  #   key: FRONT_DOOR_ID
+  # Optional per env: frontDoorId {name, key}, secret with the Front Door profile GUID.
+  # Unset: the rate limiter keys on req.ip.
 
-  # Optional. Set on dev/test only, to a secret holding the access curtain password.
-  # Unset means no gate: POST /api/public/gate 404s. Never set in prod.
-  # accessGatePassword:
-  #   name: eagle-api-access-gate
-  #   key: ACCESS_GATE_PASSWORD
+  # Optional, dev/test only, never prod: accessGatePassword {name, key}, the access gate password.
+  # Unset: POST /api/public/gate answers 404.
 
 
 # Keycloak SSO Configuration
@@ -162,12 +142,8 @@ autoscaling:
   maxReplicas: 3
   targetCPUUtilizationPercentage: 80
 
-# Database migrations job
-# Runs `node run_migration.js` as a pre-upgrade hook, before the new pods roll. On by default: a
-# deploy that skips it leaves the database behind the code it serves. Re-running is safe —
-# migrate-mongo only applies files missing from the `changelog` collection.
-# `image.tag` is deliberately unset, so the job falls back to the app's tag (see migration-job.yaml)
-# and runs the migrations directory that ships with the code being deployed.
+# Pre-upgrade hook running `node run_migration.js`; safe to re-run. image.tag stays unset so the
+# job uses the app's tag and runs the migrations that ship with that code.
 migrations:
   enabled: true
   image:
@@ -180,9 +156,7 @@ migrations:
       cpu: 100m
       memory: 256Mi
 
-# MongoDB Configuration
-# Disabled by default for local development (use external MongoDB)
-# Enable in environment values files (values-dev.yaml, values-test.yaml, values-prod.yaml)
+# Off by default (local dev uses an external MongoDB); values-{env}.yaml turn it on.
 mongodb:
   enabled: false
   
@@ -267,9 +241,8 @@ cronJobs:
   # CronJobs reuse the eagle-api image (image/pullPolicy from top-level image values)
   # and connect directly to MongoDB — no HTTP API call needed.
 
-  # MongoDB secret and host for direct DB connection in worker pods
-  # secretName: name of the secret holding database-name/user/password keys
-  # (defaults to the mongodb existingSecret value)
+  # Worker pods connect to MongoDB directly. secretName (default mongodb.existingSecret)
+  # holds the database-name/user/password keys.
   mongodb:
     secretName: eagle-api-mongodb
     host: eagle-api-mongodb
