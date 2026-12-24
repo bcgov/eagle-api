@@ -1,4 +1,5 @@
 const http = require('http');
+const { Readable } = require('stream');
 const { expect } = require('chai');
 const sinon = require('sinon');
 const mongoose = require('mongoose');
@@ -27,7 +28,7 @@ describe('document download Content-Type and Content-Disposition', () => {
     res = new http.ServerResponse(new http.IncomingMessage(null));
     sinon.stub(Utils, 'buildQuery').callsFake((prop, val, q) => { q[prop] = val; return q; });
     sinon.stub(Utils, 'recordAction').resolves();
-    sinon.stub(Utils, 'getUrlAsStream').resolves({ pipe: sinon.stub() });
+    sinon.stub(Utils, 'getUrlAsStream').resolves(Readable.from(['file bytes']));
     sinon.stub(analytics, 'trackEvent');
     sinon.stub(MinioController, 'getPresignedGETUrl').resolves('https://minio.example/f');
     sinon.stub(mongoose, 'model').returns({ findById: () => Promise.resolve({ save: () => Promise.resolve() }) });

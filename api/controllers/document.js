@@ -6,6 +6,7 @@ const Utils           = require('../helpers/utils');
 const MinioController = require('../helpers/minio');
 const demiPush        = require('../helpers/demiPush');
 const documentPublish = require('../helpers/documentPublish');
+const documentFile    = require('../helpers/documentFile');
 const updateRules     = require('../helpers/updateRules');
 const analytics       = require('../helpers/analytics');
 
@@ -228,7 +229,6 @@ exports.publicDownload = function (args, res) {
         if (fileName.slice(- fileType.length) !== fileType) {
           fileName = fileName + '.' + fileType;
         }
-        var fileMeta;
 
         // Allow override
         if (args.swagger.params.filename) {
@@ -245,40 +245,14 @@ exports.publicDownload = function (args, res) {
             doc.save();
           });
 
-        // check if the file exists in Minio
-        return MinioController.statObject(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL)
-          .then(function (objectMeta) {
-            fileMeta = objectMeta;
-            // get the download URL
-            return MinioController.getPresignedGETUrl(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL);
-          }, function () {
-            return Actions.sendResponse(res, 404, {});
-          })
-          .then(function (docURL) {
-            // Rejection handler already sent 404 (real MinIO, file not found) — bail out.
-            if (res.headersSent) return;
-            // Mock MinIO: statObject resolved with undefined instead of rejecting.
-            if (!fileMeta) {
-              return Actions.sendResponse(res, 404, {});
-            }
-            Utils.recordAction('Download', 'Document', 'public', args.swagger.params.docId && args.swagger.params.docId.value ? args.swagger.params.docId.value : null);
+        return documentFile.sendDocumentFile(res, blob, {
+          route: args.swagger.apiPath,
+          fileName,
+          onFound: () => {
+            Utils.recordAction('Download', 'Document', 'public', args.swagger.params.docId.value);
             analytics.trackEvent('Document Downloaded', { document_id: String(blob._id) });
-            
-            const allowedInlineMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'];
-            let contentType = fileMeta.metaData['content-type'] || 'application/octet-stream';
-            let disposition = 'inline';
-
-            if (!allowedInlineMimes.includes(contentType)) {
-              contentType = 'application/octet-stream';
-              disposition = 'attachment';
-            }
-
-            res.setHeader('Content-Length', fileMeta.size);
-            res.setHeader('Content-Type', contentType);
-            res.setHeader('Content-Disposition', disposition + ';filename="' + fileName + '"');
-            return Utils.getUrlAsStream(docURL)
-              .then(stream => stream.pipe(res));
-          });
+          }
+        });
       } else {
         return Actions.sendResponse(res, 404, {});
       }
@@ -322,7 +296,6 @@ exports.protectedDownload = function (args, res) {
         if (fileName.slice(- fileType.length) !== fileType) {
           fileName = fileName + '.' + fileType;
         }
-        var fileMeta;
 
         // update document secure hit count
         mongoose.model('Document').findById(args.swagger.params.docId.value)
@@ -331,31 +304,16 @@ exports.protectedDownload = function (args, res) {
             doc.save();
           });
 
-        // check if the file exists in Minio
-        return MinioController.statObject(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL)
-          .then(function (objectMeta) {
-            fileMeta = objectMeta;
-            // get the download URL
-            return MinioController.getPresignedGETUrl(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL);
-          }, function () {
-            return Actions.sendResponse(res, 404, {});
-          })
-          .then(function (docURL) {
-            // Rejection handler already sent 404 (real MinIO, file not found) — bail out.
-            if (res.headersSent) return;
-            // Mock MinIO: statObject resolved with undefined instead of rejecting.
-            if (!fileMeta) {
-              return Actions.sendResponse(res, 404, {});
-            }
-            Utils.recordAction('Download', 'Document', args.swagger.params.auth_payload.preferred_username, args.swagger.params.docId && args.swagger.params.docId.value ? args.swagger.params.docId.value : null);
-            analytics.trackEvent('Document Downloaded', { document_id: String(blob._id) }, { userId: args.swagger.params.auth_payload.sub });
-            // stream file from Minio to client
-            res.setHeader('Content-Length', fileMeta.size);
-            res.setHeader('Content-Type', fileMeta.metaData['content-type']);
-            res.setHeader('Content-Disposition', 'attachment;filename="' + encodeURIComponent(fileName) + '"');
-            return Utils.getUrlAsStream(docURL)
-              .then(stream => stream.pipe(res));
-          });
+        const caller = args.swagger.params.auth_payload;
+        return documentFile.sendDocumentFile(res, blob, {
+          route: args.swagger.apiPath,
+          fileName: encodeURIComponent(fileName),
+          attachment: true,
+          onFound: () => {
+            Utils.recordAction('Download', 'Document', caller.preferred_username, args.swagger.params.docId.value);
+            analytics.trackEvent('Document Downloaded', { document_id: String(blob._id) }, { userId: caller.sub });
+          }
+        });
       } else {
         return Actions.sendResponse(res, 404, {});
       }
@@ -408,8 +366,6 @@ exports.protectedOpen = function (args, res) {
         // clean the filename
         fileName = cleanFileNameForHeader(fileName);
 
-        var fileMeta;
-
         // update document secure hit count
         mongoose.model('Document').findById(args.swagger.params.docId.value)
           .then(doc => {
@@ -417,40 +373,11 @@ exports.protectedOpen = function (args, res) {
             doc.save();
           });
 
-        // check if the file exists in Minio
-        return MinioController.statObject(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL)
-          .then(function (objectMeta) {
-            fileMeta = objectMeta;
-            // get the download URL
-            return MinioController.getPresignedGETUrl(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL);
-          }, function () {
-            return Actions.sendResponse(res, 404, {});
-          })
-          .then(function (docURL) {
-            if (fileMeta) {
-              Utils.recordAction(
-                'Open',
-                'Document',
-                args.swagger.params.auth_payload.preferred_username,
-                args.swagger.params.docId && args.swagger.params.docId.value ? args.swagger.params.docId.value : null
-              );
-              const allowedInlineMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'];
-              let contentType = fileMeta.metaData['content-type'] || 'application/octet-stream';
-              let disposition = 'inline';
-
-              if (!allowedInlineMimes.includes(contentType)) {
-                contentType = 'application/octet-stream';
-                disposition = 'attachment';
-              }
-
-              res.setHeader('Content-Length', fileMeta.size);
-              res.setHeader('Content-Type', contentType);
-              res.setHeader('Content-Disposition', disposition + ';filename="' + fileName + '"');
-
-              return Utils.getUrlAsStream(docURL)
-                .then(stream => stream.pipe(res));
-            }
-          });
+        return documentFile.sendDocumentFile(res, blob, {
+          route: args.swagger.apiPath,
+          fileName,
+          onFound: () => Utils.recordAction('Open', 'Document', args.swagger.params.auth_payload.preferred_username, args.swagger.params.docId.value)
+        });
       } else {
         return Actions.sendResponse(res, 404, {});
       }

@@ -5,15 +5,24 @@
 
 'use strict';
 
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { expect } = require('chai');
+const express = require('express');
+const jwt = require('jsonwebtoken');
+const { JwksClient } = require('jwks-rsa');
+const request = require('supertest');
 const sinon = require('sinon');
 const mongoose = require('mongoose');
+const YAML = require('js-yaml');
 
 require('../../app_helper');
 
 const Utils = require('../../api/helpers/utils');
 const MinioController = require('../../api/helpers/minio');
 const analytics = require('../../api/helpers/analytics');
+const createRouter = require('../../api/middleware/swagger-router');
 const searchController = require('../../api/controllers/search');
 const documentController = require('../../api/controllers/document');
 
@@ -34,6 +43,7 @@ const {
   idsIn
 } = require('./parentReadFixtures');
 
+const DOC_UNPUBLISHED = id('58990017d334ee001d608d07');
 // Documents below are all published themselves; only their parent differs.
 const DOC_UNDER_PUBLIC_PROJECT = id('58990017d334ee001d608d01');
 const DOC_UNDER_PRIVATE_PROJECT = id('58990017d334ee001d608d02');
@@ -73,10 +83,9 @@ const FIXTURES = [
   document(DOC_WITH_NO_PARENT, null, 'orphan'),
   document(DOC_UNDER_PUBLIC_ONLY_PROJECT, PUBLIC_ONLY_PROJECT, 'under public only project'),
   document(DOC_UNDER_EMPTY_READ_PROJECT, EMPTY_READ_PROJECT, 'under unset read project'),
-  document(DOC_UNDER_MISSING_READ_PROJECT, MISSING_READ_PROJECT, 'under no read field project')
+  document(DOC_UNDER_MISSING_READ_PROJECT, MISSING_READ_PROJECT, 'under no read field project'),
+  { ...document(DOC_UNPUBLISHED, PUBLIC_PROJECT, 'unpublished'), read: STAFF_ONLY, isPublished: false }
 ];
-
-const FILE_META = { size: 12, metaData: { 'content-type': 'application/pdf' } };
 
 function searchArgs(roles) {
   return {
@@ -142,14 +151,6 @@ function headArgs(roles, docId) {
       }
     }
   };
-}
-
-function downloadArgs(docId, roles) {
-  const params = { docId: { value: String(docId) }, filename: { value: null } };
-  if (roles) {
-    params.auth_payload = { realm_access: { roles }, preferred_username: roles.join(','), sub: 'sub-' + roles.join(',') };
-  }
-  return { swagger: { params } };
 }
 
 describe('document parent visibility (requires MongoDB)', function () {
@@ -339,59 +340,90 @@ describe('document parent visibility (requires MongoDB)', function () {
   });
 
   describe('document binary routes', () => {
+    const DEMI_ENV = { DEMI_API_BASE: 'https://demi.test/machine', DEMI_APIM_KEY: 'gateway-key-for-tests' };
+    const demiUrl = docId => `${DEMI_ENV.DEMI_API_BASE}/documents/${docId}/download`;
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+    });
+    const staffToken = jwt.sign({ realm_access: { roles: ['staff'] }, preferred_username: 'staff', sub: 'sub-staff' }, privateKey, {
+      algorithm: 'RS256', keyid: 'document-parent-read', issuer: 'https://dev.loginproxy.gov.bc.ca/auth/realms/eao-epic'
+    });
+    const BINARY_ROUTES = [
+      ['/public/document/{docId}/download', docId => `/api/public/document/${docId}/download`],
+      ['/document/{docId}/download', docId => `/api/document/${docId}/download`],
+      ['/document/{docId}/fetch/{filename}', docId => `/api/document/${docId}/fetch/file.pdf`]
+    ];
+    const savedEnv = {};
+    let app;
+
+    before(() => {
+      const spec = YAML.load(fs.readFileSync(path.join(__dirname, '../../api/swagger/swagger.yaml'), 'utf8'));
+      app = express();
+      app.use('/api', createRouter(spec, [path.join(__dirname, '../../api/controllers')]));
+    });
+
     beforeEach(() => {
-      sinon.stub(MinioController, 'statObject').resolves(FILE_META);
-      sinon.stub(MinioController, 'getPresignedGETUrl').resolves('http://minio.invalid/doc.pdf');
-      sinon.stub(Utils, 'getUrlAsStream').resolves({ pipe: sinon.stub() });
+      Object.keys(DEMI_ENV).forEach(name => { savedEnv[name] = process.env[name]; });
+      Object.assign(process.env, DEMI_ENV);
+      sinon.stub(JwksClient.prototype, 'getSigningKeys').resolves([{ kid: 'document-parent-read', publicKey }]);
+      sinon.stub(MinioController, 'statObject').rejects(new Error('NRS is not read here'));
+      sinon.stub(global, 'fetch').callsFake(async url => url.startsWith(DEMI_ENV.DEMI_API_BASE)
+        ? Response.json({ url: 'https://store.blob.core.windows.net/docs/f.pdf?sig=x' })
+        : new Response('file bytes', { headers: { 'content-type': 'application/pdf', 'content-length': '10' } }));
       sinon.stub(analytics, 'trackEvent');
     });
 
-    it('GET /api/public/document/{docId}/download does not reach storage for a document under an unpublished project', async () => {
-      const { res, body } = capture();
-      await documentController.publicDownload(downloadArgs(DOC_UNDER_PRIVATE_PROJECT), res);
-
-      expect(body.code).to.equal(404);
-      expect(MinioController.statObject.called).to.be.false;
+    afterEach(() => {
+      Object.entries(savedEnv).forEach(([name, value]) => {
+        if (value === undefined) { delete process.env[name]; } else { process.env[name] = value; }
+      });
     });
 
-    it('GET /api/public/document/{docId}/download still serves a document under a public project', async () => {
-      const { res } = capture();
-      await documentController.publicDownload(downloadArgs(DOC_UNDER_PUBLIC_PROJECT), res);
+    BINARY_ROUTES.forEach(([route, urlFor]) => {
+      [
+        ['whose parent project is unpublished', DOC_UNDER_PRIVATE_PROJECT],
+        ['whose parent notification is unpublished', DOC_UNDER_PRIVATE_NOTIFICATION],
+        ['that is itself unpublished', DOC_UNPUBLISHED]
+      ].forEach(([which, docId]) => {
+        it(`GET ${route} answers an anonymous caller 404 for a document ${which}, and asks no store`, async () => {
+          const res = await request(app).get(urlFor(docId));
 
-      expect(MinioController.statObject.calledOnce).to.be.true;
-      expect(Utils.getUrlAsStream.calledOnce).to.be.true;
+          expect(res.status).to.equal(404);
+          expect(global.fetch.called).to.be.false;
+          expect(MinioController.statObject.called).to.be.false;
+        });
+      });
+
+      it(`GET ${route} serves a document under a public project to an anonymous caller`, async () => {
+        const res = await request(app).get(urlFor(DOC_UNDER_PUBLIC_PROJECT));
+
+        expect(res.status).to.equal(200);
+        expect(res.body.toString()).to.equal('file bytes');
+      });
+
+      it(`GET ${route} asks DEMI in lower case for an id sent in capitals`, async () => {
+        const res = await request(app).get(urlFor(String(DOC_UNDER_PUBLIC_NOTIFICATION).toUpperCase()));
+
+        expect(res.status).to.equal(200);
+        expect(global.fetch.firstCall.args[0]).to.equal(demiUrl('6a288e6d6452d0c8edd7d33a'));
+      });
     });
 
-    it('GET /api/document/{docId}/download does not reach storage for an anonymous caller under an unpublished project', async () => {
-      const { res, body } = capture();
-      await documentController.protectedDownload(downloadArgs(DOC_UNDER_PRIVATE_PROJECT, ['public']), res);
+    // The public route never takes a token, so only the other two serve staff.
+    BINARY_ROUTES.slice(1).forEach(([route, urlFor]) => {
+      it(`GET ${route} serves staff an unpublished document, asking DEMI with the gateway key only`, async () => {
+        const res = await request(app).get(urlFor(DOC_UNPUBLISHED)).set('Authorization', `Bearer ${staffToken}`);
 
-      expect(body.code).to.equal(404);
-      expect(MinioController.statObject.called).to.be.false;
-    });
-
-    it('GET /api/document/{docId}/download still serves that document to a staff caller', async () => {
-      const { res } = capture();
-      await documentController.protectedDownload(downloadArgs(DOC_UNDER_PRIVATE_PROJECT, ['staff']), res);
-
-      expect(MinioController.statObject.calledOnce).to.be.true;
-      expect(Utils.getUrlAsStream.calledOnce).to.be.true;
-    });
-
-    it('GET /api/document/{docId}/fetch/{filename} does not reach storage for an anonymous caller under an unpublished notification', async () => {
-      const { res, body } = capture();
-      await documentController.protectedOpen(downloadArgs(DOC_UNDER_PRIVATE_NOTIFICATION, ['public']), res);
-
-      expect(body.code).to.equal(404);
-      expect(MinioController.statObject.called).to.be.false;
-    });
-
-    it('GET /api/document/{docId}/fetch/{filename} still serves a document under a public project to an anonymous caller', async () => {
-      const { res } = capture();
-      await documentController.protectedOpen(downloadArgs(DOC_UNDER_PUBLIC_PROJECT, ['public']), res);
-
-      expect(MinioController.statObject.calledOnce).to.be.true;
-      expect(Utils.getUrlAsStream.calledOnce).to.be.true;
+        expect(res.status).to.equal(200);
+        expect(res.body.toString()).to.equal('file bytes');
+        const [url, { headers }] = global.fetch.firstCall.args;
+        expect(url).to.equal(demiUrl(DOC_UNPUBLISHED));
+        expect(headers).to.deep.equal({
+          Accept: 'application/json', 'Ocp-Apim-Subscription-Key': DEMI_ENV.DEMI_APIM_KEY
+        });
+      });
     });
   });
 });

@@ -1,6 +1,7 @@
 // Staff write handlers and two server-side product events emit their audit row on the 200 path.
 // Utils.recordAction is not stubbed, so rows go through the real controller -> recordAction path.
 
+const { PassThrough, Readable } = require('stream');
 const { expect } = require('chai');
 const sinon = require('sinon');
 const mongoose = require('mongoose');
@@ -192,7 +193,9 @@ describe('Analytics call sites', () => {
       sinon.stub(Utils, 'runDataQuery').resolves([{ _id: OID, internalURL: 'p/a.pdf', documentFileName: 'a.pdf', internalExt: 'pdf' }]);
       sinon.stub(Utils, 'buildQuery').callsFake((prop, val, q) => { q[prop] = val; return q; });
       sinon.stub(Utils, 'getSkipLimitParameters').returns({ skip: 0, limit: 10 });
-      sinon.stub(Utils, 'getUrlAsStream').resolves({ pipe: sinon.stub() });
+      // The download handlers write the file into res, so it has to be a stream here.
+      res = Object.assign(new PassThrough(), res);
+      sinon.stub(Utils, 'getUrlAsStream').resolves(Readable.from(['file bytes']));
       sinon.stub(MinioController, 'statObject').resolves({ size: 10, metaData: { 'content-type': 'application/pdf' } });
       sinon.stub(MinioController, 'getPresignedGETUrl').resolves('https://minio.example/a.pdf');
     });
