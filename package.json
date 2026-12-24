@@ -45,8 +45,9 @@
     "demi:repush": "node scripts/demi-repush.js"
   },
   "dependencies": {
+    "@agendajs/mongo-backend": "4.0.5",
     "@azure/monitor-opentelemetry": "^1.19.0",
-    "agenda": "5.0.0",
+    "agenda": "6.2.8",
     "csv": "~5.1.1",
     "express": "^4.21.2",
     "express-rate-limit": "^8.5.2",
@@ -56,10 +57,9 @@
     "luxon": "^3.7.2",
     "migrate-mongo": "^14.0.7",
     "minio": "~7.0.8",
-    "mongodb": "^7.0.0",
+    "mongodb": "^7.9.0",
     "mongoose": "^9.11.4",
     "multer": "^2.5.0",
-    "pdf-lib": "^1.17.1",
     "qs": "^6.16.1",
     "sharp": "~0.35.5",
     "stream-transform": "^2.1.3",

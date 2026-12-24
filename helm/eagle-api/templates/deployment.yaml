@@ -149,17 +149,6 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.secrets.minio.name }}
                   key: {{ .Values.secrets.minio.bucketKey }}
-            # CHES/GETOK Configuration from Secret
-            - name: _GETOK_CLIENTID
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.ches.name }}
-                  key: {{ .Values.secrets.ches.clientIdKey }}
-            - name: _GETOK_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secrets.ches.name }}
-                  key: {{ .Values.secrets.ches.clientSecretKey }}
             # DEMI push APIM subscription key — optional; pods start without the secret
             - name: DEMI_APIM_KEY
               valueFrom:

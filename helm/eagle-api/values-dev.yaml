@@ -24,8 +24,6 @@ resources:
 env:
   LOG_LEVEL: "debug"
   API_HOSTNAME: eagle-dev.apps.silver.devops.gov.bc.ca
-  CHES_ENDPOINT: "https://ches-dev.api.gov.bc.ca/api/v1"
-  GETOK_ENDPOINT: "https://sso-dev.pathfinder.gov.bc.ca"
 
 keycloak:
   url: "https://dev.loginproxy.gov.bc.ca/auth"
@@ -43,10 +41,6 @@ secrets:
     accessKeyKey: user_account
     secretKeyKey: password
     bucketKey: bucket_name
-  ches:
-    name: getok-secret
-    clientIdKey: CLIENTID
-    clientSecretKey: CLIENT_SECRET
   smokeApiKey:
     name: eagle-api-smoke-key
     key: SMOKE_API_KEY

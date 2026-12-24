@@ -424,7 +424,7 @@ definitions:
         example: "5f4c7d1e2b3a4c5d6e7f81a1"
       project:
         type: string
-        description: "Id of an existing project"
+        description: "Id of an existing project or project notification"
       internalURL:
         type: string
         description: "Object key in the documents bucket; the object must already exist"
@@ -435,6 +435,10 @@ definitions:
         description: "File extension, lowercase, no dot"
       passedAVCheck:
         type: boolean
+      documentSource:
+        type: string
+        enum: ["PROJECT", "PROJECT-NOTIFICATION", "COMMENT", "UPDATE"]
+        description: "PROJECT needs a project parent and PROJECT-NOTIFICATION a project notification; COMMENT and UPDATE fit either. Required under a project notification; left out under a project, the record gets a blank source"
       _comment:
         type: string
       milestone:
@@ -796,20 +800,6 @@ definitions:
       - -region
       - +decision
       - -decision
-
-### CAC Definitions
-  CACObject:
-    type: object
-    properties:
-      name:
-        type: string
-        example: "John Doe"
-      email:
-        type: string
-        example: "John@Doe.net"
-      comment:
-        type: string
-        example: "John Doe wants to sign up for the CAC"
 
 ### User Definitions
   UserId:
@@ -2648,104 +2638,6 @@ paths:
           description: "Access Denied"
           schema:
             $ref: "#/definitions/Error"
-  /public/project/{projId}/cacSignUp:
-    x-swagger-router-controller: cac
-    options:
-      tags:
-        - project
-      summary: "Pre-flight request"
-      operationId: protectedOptions
-      description: "Options on Project Route"
-      parameters:
-        - name: projId
-          in: path
-          description: "ID of project to post request to"
-          required: true
-          type: string
-      responses:
-        "200":
-          description: "Success"
-          schema:
-            $ref: "#/definitions/CACObject"
-        "403":
-          description: "Access Denied"
-          schema:
-            $ref: "#/definitions/Error"
-    post:
-      tags:
-        - project
-      summary: "Add CAC info to a project"
-      operationId: publicCACSignUp
-      description: "Adds user information to CAC on this project."
-      parameters:
-        - name: projId
-          in: path
-          description: "ID of project to update"
-          required: true
-          type: string
-        - name: cac
-          in: body
-          required: true
-          schema:
-            $ref: "#/definitions/CACObject"
-      responses:
-        "200":
-          description: "Success"
-          schema:
-            $ref: "#/definitions/CACObject"
-        "403":
-          description: "Access Denied"
-          schema:
-            $ref: "#/definitions/Error"
-  /public/project/{projId}/cacRemoveMember:
-    x-swagger-router-controller: cac
-    options:
-      tags:
-        - project
-      summary: "Pre-flight request"
-      operationId: protectedOptions
-      description: "Options on Project Route"
-      parameters:
-        - name: projId
-          in: path
-          description: "ID of project to post request to"
-          required: true
-          type: string
-      responses:
-        "200":
-          description: "Success"
-          schema:
-            $ref: "#/definitions/CACObject"
-        "403":
-          description: "Access Denied"
-          schema:
-            $ref: "#/definitions/Error"
-    put:
-      tags:
-        - project
-      summary: "Remove member from CAC on project"
-      operationId: publicCACRemoveMember
-      description: "Remove member from CAC on project."
-      parameters:
-        - name: projId
-          in: path
-          description: "ID of project to update"
-          required: true
-          type: string
-        - name: cac
-          in: body
-          required: true
-          schema:
-            $ref: "#/definitions/CACObject"
-      responses:
-        "200":
-          description: "Success"
-          schema:
-            $ref: "#/definitions/CACObject"
-        "403":
-          description: "Access Denied"
-          schema:
-            $ref: "#/definitions/Error"
   /Public/project/{projId}/FeaturedDocuments:
     x-swagger-router-controller: project
     options:
@@ -3290,7 +3182,7 @@ paths:
         - document
       summary: "Register a document already in the bucket"
       operationId: protectedPostStored
-      description: "Create a document record for an object that already exists in the documents bucket, under the caller's _id. internalSize and internalMime come from the stored object. The record is staff-only. Nothing is uploaded or deleted. Under the mock storage service every request answers 400, because the mock stat finds no object."
+      description: "Create a document record for an object that already exists in the documents bucket, under the caller's _id. internalSize and internalMime come from the stored object. documentSource is stored as sent, after it is checked against the parent; under a project notification it is required. The record is staff-only. Nothing is uploaded or deleted. Under the mock storage service every request answers 400, because the mock stat finds no object."
       security:
         - Bearer: []
       x-security-scopes:
@@ -3308,13 +3200,13 @@ paths:
           schema:
             $ref: "#/definitions/DocObject"
         "400":
-          description: "Bad or missing _id or required field, unknown project, or the object is not in the bucket; nothing is saved"
+          description: "Bad or missing _id or required field, no project or project notification with that id, a documentSource that is unknown, missing under a project notification or does not fit the parent, or the object is not in the bucket; nothing is saved"
         "403":
           description: "Access Denied"
           schema:
             $ref: "#/definitions/Error"
         "409":
-          description: "A record with this _id, or a document of this project pointing at this internalURL, already exists; nothing is saved"
+          description: "A record with this _id, or a document of this project or project notification pointing at this internalURL, already exists; nothing is saved"
         "500":
           description: "The record could not be saved"
         "503":

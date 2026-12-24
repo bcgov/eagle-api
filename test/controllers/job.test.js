@@ -12,21 +12,38 @@ const sysadmin = sub => ({ sub, preferred_username: sub + '-login', realm_access
 
 // A finished export queued by the user whose Keycloak sub is "owner".
 const finishedExport = () => ({
-  attrs: {
-    _id: JOB_ID,
-    name: 'project-doc-export',
-    lastFinishedAt: new Date('2026-10-01T00:00:00Z'),
-    data: { requestedBy: 'owner', result: { csv: CSV, filename: 'export.csv' } }
-  }
+  _id: JOB_ID,
+  name: 'project-doc-export',
+  lastFinishedAt: new Date('2026-10-01T00:00:00Z'),
+  data: { requestedBy: 'owner', result: { csv: CSV, filename: 'export.csv' } }
+});
+
+// Agenda's Job.fail() sets failedAt and lastFinishedAt together.
+const failedExport = () => ({
+  _id: JOB_ID,
+  name: 'project-doc-export',
+  failedAt: new Date('2026-10-01T00:00:00Z'),
+  lastFinishedAt: new Date('2026-10-01T00:00:00Z'),
+  failReason: 'Export query timed out',
+  data: { requestedBy: 'owner' }
+});
+
+const runningExport = () => ({
+  _id: JOB_ID,
+  name: 'project-doc-export',
+  lockedAt: new Date('2026-10-01T00:00:00Z'),
+  data: { requestedBy: 'owner' }
 });
 
 describe('job routes: owner or sysadmin only', () => {
   let job;
   let res;
+  let queryJobs;
 
   beforeEach(() => {
     // job.js destructures getAgenda on load, so stub first and load it fresh.
-    sinon.stub(jobQueue, 'getAgenda').returns({ jobs: sinon.stub().resolves([finishedExport()]) });
+    queryJobs = sinon.stub().resolves({ jobs: [finishedExport()], total: 1 });
+    sinon.stub(jobQueue, 'getAgenda').returns({ queryJobs });
     delete require.cache[JOB];
     job = require(JOB);
     res = { status: sinon.stub().returnsThis(), json: sinon.stub(), send: sinon.stub(), setHeader: sinon.stub() };
@@ -61,5 +78,39 @@ describe('job routes: owner or sysadmin only', () => {
 
       expect(delivered(res)).to.be.true;
     });
+  });
+
+  it('downloadJobResult answers 422 with the reason for a failed job', async () => {
+    queryJobs.resolves({ jobs: [failedExport()], total: 1 });
+
+    await job.downloadJobResult(args(staff('owner')), res);
+
+    expect(res.status.calledWith(422)).to.be.true;
+    expect(res.json.firstCall.args[0]).to.deep.equal({ message: 'Job failed.', error: 'Export query timed out' });
+  });
+
+  it('getJobStatus reports a failed job as failed with its reason', async () => {
+    queryJobs.resolves({ jobs: [failedExport()], total: 1 });
+
+    await job.getJobStatus(args(staff('owner')), res);
+
+    expect(res.json.firstCall.args[0]).to.include({ status: 'failed', error: 'Export query timed out' });
+  });
+
+  it('downloadJobResult answers 202 running for a locked, unfinished job', async () => {
+    queryJobs.resolves({ jobs: [runningExport()], total: 1 });
+
+    await job.downloadJobResult(args(staff('owner')), res);
+
+    expect(res.status.calledWith(202)).to.be.true;
+    expect(res.json.firstCall.args[0]).to.deep.equal({ message: 'Job not yet complete.', status: 'running' });
+  });
+
+  it('getJobStatus reports a locked, unfinished job as running', async () => {
+    queryJobs.resolves({ jobs: [runningExport()], total: 1 });
+
+    await job.getJobStatus(args(staff('owner')), res);
+
+    expect(res.json.firstCall.args[0]).to.include({ status: 'running' });
   });
 });

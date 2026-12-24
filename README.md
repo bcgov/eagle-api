@@ -6,7 +6,7 @@ API for acting as a central authenticated data service for all EPIC front-ends
 
 ## Documentation
 
-The EAO documentation site holds the guides for this repository: https://docs-prod-fghdb3gjf6cehmdk.a01.azurefd.net (IDIR sign-in required). Pages:
+The EAO documentation site holds the guides for this repository: https://docs.eao.gov.bc.ca (IDIR sign-in required). Pages:
 
 * `/eagle-api/` - Service map, routing patterns, and request flow
 * `/platform/configuration-management/` - ConfigService pattern and environment variables
