@@ -14,6 +14,10 @@ const AZURE_BLOB_HOST = '.blob.core.windows.net';
 const DEFAULT_TYPE = 'application/octet-stream';
 const INLINE_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'];
 
+// The reasons by which a store says it lacks the file, rather than that it could not be read.
+const DEMI_LACKS_FILE = ['demi-404', 'link-404'];
+const NRS_LACKS_FILE = 'nrs-404';
+
 // A fixed word for each failure: an error's own message can hold the signed link.
 function failureReason(step, err) {
   if (err.upstreamStatus) {
@@ -68,13 +72,18 @@ async function openThroughDemi(id) {
   }
 }
 
-/** Resolves null when NRS does not hold the file. */
+/** Resolves the open file, or only { reason } when NRS has none to read. Rejects when the read itself fails. */
 async function openFromNrs(key) {
   const bucket = MinioController.BUCKETS.DOCUMENTS_BUCKET;
-  // Resolves undefined, not a rejection, when no NRS host is set (local).
-  const stat = await MinioController.statObject(bucket, key).catch(() => null);
+  let stat;
+  try {
+    stat = await MinioController.statObject(bucket, key);
+  } catch (err) {
+    return { reason: err.code === 'NotFound' ? NRS_LACKS_FILE : 'nrs-error' };
+  }
+  // No NRS host is set (local).
   if (!stat) {
-    return null;
+    return { reason: 'nrs-not-set' };
   }
   const url = await MinioController.getPresignedGETUrl(bucket, key);
   return {
@@ -83,6 +92,17 @@ async function openFromNrs(key) {
     type: stat.metaData['content-type'],
     source: 'nrs-direct'
   };
+}
+
+function logDocumentFile(fields) {
+  const text = Object.entries(fields).map(([name, value]) => `${name}=${value}`).join(' ');
+  // The custom_event attribute makes the Azure Monitor exporter file this as a custom event.
+  fileLog.log({
+    level: 'info',
+    message: `document-file: ${text}`,
+    'microsoft.custom_event.name': 'document-file',
+    ...fields
+  });
 }
 
 /**
@@ -97,9 +117,28 @@ async function openFromNrs(key) {
 async function sendDocumentFile(res, doc, { route, fileName, attachment = false, onFound }) {
   const id = String(doc._id);
   const viaDemi = await openThroughDemi(id);
-  const file = viaDemi.stream ? viaDemi : await openFromNrs(doc.internalURL);
-  if (!file) {
+  const file = viaDemi.stream
+    ? viaDemi
+    : await openFromNrs(doc.internalURL).catch(error => ({ reason: failureReason('nrs', error), error }));
+  if (!file.stream) {
+    const missing = DEMI_LACKS_FILE.includes(viaDemi.reason) && file.reason === NRS_LACKS_FILE;
+    logDocumentFile({
+      id,
+      route,
+      source: 'none',
+      reason: missing ? 'not-in-either-store' : 'both-reads-failed',
+      demiReason: viaDemi.reason,
+      nrsReason: file.reason
+    });
+    if (file.error) {
+      throw file.error;
+    }
     return Actions.sendResponse(res, 404, {});
+  }
+  // pipeline() throws on a closed answer and leaves the store connection open.
+  if (res.destroyed) {
+    file.stream.destroy();
+    return;
   }
   onFound();
 
@@ -112,17 +151,7 @@ async function sendDocumentFile(res, doc, { route, fileName, attachment = false,
   res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'};filename="${fileName}"`);
 
   const { source } = file;
-  const reason = viaDemi.reason || '';
-  // The custom_event attribute makes the Azure Monitor exporter file this as a custom event.
-  fileLog.log({
-    level: 'info',
-    message: `document-file: id=${id} route=${route} source=${source} reason=${reason}`,
-    'microsoft.custom_event.name': 'document-file',
-    id,
-    route,
-    source,
-    reason
-  });
+  logDocumentFile({ id, route, source, reason: viaDemi.reason || '' });
 
   // Not awaited. On a broken read pipeline closes the connection, so the reader sees it was cut short.
   pipeline(file.stream, res, err => {

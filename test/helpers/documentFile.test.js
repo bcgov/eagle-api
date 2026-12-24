@@ -41,6 +41,8 @@ const file = (body, type) => new Response(body, {
 });
 const linkAnswer = url => Response.json({ url, expiresIn: 300 });
 
+const notInNrs = () => Object.assign(new Error('Not Found'), { code: 'NotFound' });
+
 // Settles only when the caller's own time limit fires.
 const neverAnswers = (url, { signal }) => new Promise((resolve, reject) => {
   signal.addEventListener('abort', () => reject(signal.reason));
@@ -125,8 +127,11 @@ describe('document file source', () => {
     }]);
   }
 
-  const get = (route, filename = 'report.pdf') => request(app)
-    .get(`/api${route.replace('{docId}', DOC_ID).replace('{filename}', filename)}`)
+  const pathOf = (route, filename = 'report.pdf') =>
+    `/api${route.replace('{docId}', DOC_ID).replace('{filename}', filename)}`;
+
+  const get = (route, filename) => request(app)
+    .get(pathOf(route, filename))
     .buffer(true)
     .parse((res, done) => {
       const chunks = [];
@@ -204,13 +209,58 @@ describe('document file source', () => {
         expect(events()[0]).to.include({ id: DOC_ID, route, source: 'nrs-direct', reason: 'demi-404' });
       });
 
-      it('answers 404 when neither store has the file', async () => {
+      it('answers 404 when neither store has the file, and logs which document', async () => {
         answers['demi.test'] = () => new Response('{}', { status: 404 });
-        MinioController.statObject.rejects(Object.assign(new Error('Not Found'), { code: 'NotFound' }));
+        MinioController.statObject.rejects(notInNrs());
 
         const res = await get(route);
 
         expect(res.status).to.equal(404);
+        expect(events()).to.have.lengthOf(1);
+        expect(events()[0]).to.include({
+          id: DOC_ID, route, source: 'none', reason: 'not-in-either-store', demiReason: 'demi-404', nrsReason: 'nrs-404'
+        });
+      });
+
+      it('answers 500 when both reads fail, and logs which document', async () => {
+        answers['store.blob.core.windows.net'] = () => new Response('', { status: 403 });
+        answers['nrs.test'] = () => new Response('', { status: 503 });
+
+        const res = await get(route);
+
+        expect(res.status).to.equal(500);
+        expect(events()).to.have.lengthOf(1);
+        expect(events()[0]).to.include({
+          id: DOC_ID, route, source: 'none', reason: 'both-reads-failed', demiReason: 'link-403', nrsReason: 'nrs-503'
+        });
+      });
+
+      it('closes the store connection and logs no error when the reader leaves before DEMI answers', async () => {
+        const store = await linkTo((req, res) => {
+          res.writeHead(200, { 'content-type': 'application/pdf' });
+          res.write('first');
+        });
+        const demiAnswer = answers['demi.test'];
+        const api = http.createServer(app);
+        servers.push(api);
+        api.listen(0, '127.0.0.1');
+        await once(api, 'listening');
+        const apiAsked = once(api, 'request');
+        const storeAsked = once(store, 'request');
+        const reader = http.get({ port: api.address().port, host: '127.0.0.1', path: pathOf(route) });
+        reader.on('error', () => {});
+        answers['demi.test'] = async () => {
+          const [, apiRes] = await apiAsked;
+          reader.destroy();
+          await once(apiRes, 'close');
+          return demiAnswer();
+        };
+
+        const [, storeRes] = await storeAsked;
+        await once(storeRes, 'close');
+
+        expect(records.filter(r => r.level === 'error')).to.deep.equal([]);
+        expect(events()).to.deep.equal([]);
       });
 
       it('reads NRS and asks nobody when the DEMI key is not set', async () => {
@@ -244,9 +294,7 @@ describe('document file source', () => {
     });
   });
 
-  describe('falls back to NRS', () => {
-    const [[route]] = ROUTES;
-
+  ROUTES.forEach(([route]) => describe(`GET ${route} falls back to NRS`, () => {
     [
       ['DEMI answers 429', 'demi.test', () => new Response('{}', { status: 429 }), 'demi-429'],
       ['DEMI answers 500', 'demi.test', () => new Response('{}', { status: 500 }), 'demi-500'],
@@ -290,6 +338,21 @@ describe('document file source', () => {
 
       expect(res.body).to.equal(NRS_BYTES);
       expect(events()[0]).to.include({ source: 'nrs-direct', reason: 'link-timeout' });
+    });
+  }));
+
+  // Only an answer that says "no such file" counts as missing: a store that is down proves nothing.
+  [
+    ['DEMI is down and NRS lacks the file', () => new Response('{}', { status: 500 }), notInNrs, 'demi-500', 'nrs-404'],
+    ['DEMI lacks the file and NRS is down', () => new Response('{}', { status: 404 }), () => new Error('connect ECONNREFUSED'), 'demi-404', 'nrs-error']
+  ].forEach(([when, demiAnswer, nrsError, demiReason, nrsReason]) => {
+    it(`does not log the file as missing from both stores when ${when}`, async () => {
+      answers['demi.test'] = demiAnswer;
+      MinioController.statObject.rejects(nrsError());
+
+      await get(ROUTES[0][0]);
+
+      expect(events()[0]).to.include({ source: 'none', reason: 'both-reads-failed', demiReason, nrsReason });
     });
   });
 
