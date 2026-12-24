@@ -1,15 +1,10 @@
-/**
- * Every staff write handler that feeds the analytics audit trail, plus the two server-side product
- * events. The row is emitted on the 200 path with the action and target the handler actually did.
- *
- * Utils.recordAction is deliberately NOT stubbed: it is what builds the audit row now, so the assertions
- * below run through the real controller -> recordAction -> auditFromRequest path.
- */
+// Staff write handlers and two server-side product events emit their audit row on the 200 path.
+// Utils.recordAction is not stubbed, so rows go through the real controller -> recordAction path.
 
+const { PassThrough, Readable } = require('stream');
 const { expect } = require('chai');
 const sinon = require('sinon');
 const mongoose = require('mongoose');
-const fs = require('fs');
 
 const Actions = require('../../api/helpers/actions');
 const Utils = require('../../api/helpers/utils');
@@ -27,14 +22,13 @@ const OID = '5f4c7d1e2b3a4c5d6e7f8091';
 const PROJ = '5f4c7d1e2b3a4c5d6e7f8092';
 const p = value => ({ value });
 const auth = { sub: 'kc-1', preferred_username: 'tester', realm_access: { roles: ['sysadmin'] } };
-const upfile = { size: 10, mimetype: 'application/pdf', buffer: Buffer.from('x'), originalname: 'a.pdf' };
 
 const NULLABLE = ['documentFileName', 'internalOriginalName', 'legislation', 'documentSource', 'displayName',
   'eaoStatus', 'publish', 'milestone', 'type', 'documentAuthor', 'documentAuthorType', 'dateUploaded',
   'datePosted', 'description', 'projectPhase', 'keywords', 'sortOrder'];
 
 const docArgs = () => {
-  const params = { docId: p(OID), project: p(PROJ), _comment: p(OID), upfile: p(upfile), auth_payload: auth };
+  const params = { docId: p(OID), project: p(PROJ), _comment: p(OID), auth_payload: auth };
   NULLABLE.forEach(k => { params[k] = p(null); });
   return { swagger: { params } , body: { documentAuthor: 'A', documentAuthorType: OID } };
 };
@@ -108,10 +102,7 @@ describe('Analytics call sites', () => {
     sinon.stub(Actions, 'publish').resolves(saved);
     sinon.stub(Actions, 'unPublish').resolves(saved);
     sinon.stub(Actions, 'delete').resolves(saved);
-    sinon.stub(MinioController, 'putDocument').resolves({ path: 'minio/a.pdf', extension: 'pdf' });
     sinon.stub(MinioController, 'deleteDocument').resolves();
-    sinon.stub(fs, 'writeFileSync');
-    sinon.stub(fs, 'unlinkSync');
     sinon.stub(demiPush, 'document').resolves();
     sinon.stub(demiPush, 'project').resolves();
 
@@ -129,16 +120,14 @@ describe('Analytics call sites', () => {
 
   afterEach(() => sinon.restore());
 
-  // Last column is the projectId the row should carry. A Project target passes none: its targetId
-  // already is the project. commentPeriod.protectedPut passes none either, because the only project
-  // in scope there is raw client input.
+  // Last column: the row's projectId. None for a Project target (its id is the project) or for
+  // commentPeriod.protectedPut (its only project there is raw client input).
   [
     ['project', projectController, 'protectedPost', projArgs, 'Post', 'Project', undefined],
     ['project', projectController, 'protectedPut', projArgs, 'Put', 'Project', undefined],
     ['project', projectController, 'protectedDelete', projArgs, 'Delete', 'Project', undefined],
     ['project', projectController, 'protectedPublish', projArgs, 'Publish', 'Project', undefined],
     ['project', projectController, 'protectedUnPublish', projArgs, 'Unpublish', 'Project', undefined],
-    ['document', documentController, 'protectedPost', docArgs, 'Post', 'Document', PROJ],
     ['document', documentController, 'protectedPut', docArgs, 'Put', 'Document', PROJ],
     ['document', documentController, 'protectedDelete', docArgs, 'Delete', 'Document', PROJ],
     ['document', documentController, 'protectedPublish', docArgs, 'Publish', 'Document', PROJ],
@@ -204,7 +193,9 @@ describe('Analytics call sites', () => {
       sinon.stub(Utils, 'runDataQuery').resolves([{ _id: OID, internalURL: 'p/a.pdf', documentFileName: 'a.pdf', internalExt: 'pdf' }]);
       sinon.stub(Utils, 'buildQuery').callsFake((prop, val, q) => { q[prop] = val; return q; });
       sinon.stub(Utils, 'getSkipLimitParameters').returns({ skip: 0, limit: 10 });
-      sinon.stub(Utils, 'getUrlAsStream').resolves({ pipe: sinon.stub() });
+      // The download handlers write the file into res, so it has to be a stream here.
+      res = Object.assign(new PassThrough(), res);
+      sinon.stub(Utils, 'getUrlAsStream').resolves(Readable.from(['file bytes']));
       sinon.stub(MinioController, 'statObject').resolves({ size: 10, metaData: { 'content-type': 'application/pdf' } });
       sinon.stub(MinioController, 'getPresignedGETUrl').resolves('https://minio.example/a.pdf');
     });

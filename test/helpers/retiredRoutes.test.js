@@ -1,5 +1,5 @@
 /**
- * Retired routes must not reach a controller, the database or object storage.
+ * Retired routes must not reach a controller or the database.
  * Requests go through the real swagger and router.
  */
 const { expect } = require('chai');
@@ -12,7 +12,6 @@ const request = require('supertest');
 const YAML = require('js-yaml');
 
 const createRouter = require('../../api/middleware/swagger-router');
-const MinioController = require('../../api/helpers/minio');
 
 const OID = '5f4c7d1e2b3a4c5d6e7f8091';
 
@@ -30,7 +29,6 @@ describe('retired routes', () => {
 
   beforeEach(() => {
     sinon.stub(mongoose, 'model').throws(new Error('reached the database'));
-    sinon.stub(MinioController, 'putDocument').rejects(new Error('reached object storage'));
   });
 
   afterEach(() => sinon.restore());
@@ -50,7 +48,17 @@ describe('retired routes', () => {
 
     expect(res.status).to.equal(404);
     expect(mongoose.model.called, 'reached the database').to.be.false;
-    expect(MinioController.putDocument.called, 'reached object storage').to.be.false;
+  });
+
+  it('does not route POST /document', async () => {
+    const res = await request(app).post('/api/document')
+      .set('Authorization', 'Bearer token')
+      .field('project', OID)
+      .field('documentFileName', 'letter.pdf')
+      .attach('upfile', Buffer.from('%PDF-1.4'), { filename: 'letter.pdf', contentType: 'application/pdf' });
+
+    expect(res.status).to.equal(404);
+    expect(mongoose.model.called, 'reached the database').to.be.false;
   });
 
   it('does not route PUT /public/project/{projId}/cacRemoveMember', async () => {

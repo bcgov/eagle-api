@@ -1,7 +1,6 @@
 'use strict';
 
 var mongoose        = require('mongoose');
-var NodeClam        = require('clamscan');
 const analytics     = require('./analytics');
 const parentRead    = require('./parentRead');
 const { legislationSwitch } = require('./constants');
@@ -9,44 +8,6 @@ var MAX_LIMIT       = 1000;
 const defaultLog      = require('winston').loggers.get('default');
 var DEFAULT_PAGESIZE  = 25;
 var MAX_PAGESIZE      = 500;
-
-// ClamAV scanner instance (initialized on first use)
-let clamScanner = null;
-
-/**
- * Get or initialize the ClamAV scanner instance.
- * Uses TCP connection to remote ClamAV daemon.
- */
-async function getClamScanner() {
-  if (clamScanner) {
-    return clamScanner;
-  }
-
-  const serviceHost = process.env.CLAMAV_SERVICE_HOST || '127.0.0.1';
-  const servicePort = parseInt(process.env.CLAMAV_SERVICE_PORT, 10) || 3310;
-
-  try {
-    clamScanner = await new NodeClam().init({
-      debugMode: false,
-      clamdscan: {
-        host: serviceHost,
-        port: servicePort,
-        timeout: 60000,
-        localFallback: false,
-        active: true,
-      },
-      clamscan: {
-        active: false,  // Don't use local binary
-      },
-      preference: 'clamdscan',
-    });
-    defaultLog.info(`ClamAV scanner initialized: ${serviceHost}:${servicePort}`);
-    return clamScanner;
-  } catch (err) {
-    defaultLog.error(`Failed to initialize ClamAV scanner: ${err.message}`);
-    throw err;
-  }
-}
 
 exports.buildQuery = function (property, values, query) {
   query = query || {};
@@ -121,40 +82,6 @@ exports.isDuplicateKey = function (err) {
 
 exports.getBasePath = function (protocol, host) {
   return protocol + '://' + host;
-};
-
-/**
- * Scan a buffer for viruses using ClamAV.
- * @param {Buffer} buffer - The file buffer to scan
- * @returns {Promise<boolean>} - true if file is clean, false if infected or error
- */
-exports.avScan = async function (buffer) {
-  const stream = require('stream');
-  const serviceHost = process.env.CLAMAV_SERVICE_HOST || '127.0.0.1';
-  const servicePort = process.env.CLAMAV_SERVICE_PORT || '3310';
-
-  try {
-    const clam = await getClamScanner();
-
-    // Create a readable stream from the buffer
-    const bufferStream = new stream.PassThrough();
-    bufferStream.end(buffer);
-
-    const { isInfected, viruses } = await clam.scanStream(bufferStream);
-
-    if (isInfected) {
-      defaultLog.warn(`File is infected with: ${viruses.join(', ')}`);
-      return false;
-    }
-
-    defaultLog.info('File passed virus scan');
-    return true;
-  } catch (err) {
-    defaultLog.warn(`ClamAV service: ${serviceHost}:${servicePort} scan failed: ${err.message}`);
-    // Reset scanner instance on error so it can be re-initialized
-    clamScanner = null;
-    return false;
-  }
 };
 
 exports.getSkipLimitParameters = function (pageSize, pageNum) {
@@ -558,16 +485,34 @@ const getWordSearchTerms = (word) => {
 };
 
 /**
- * Fetch a URL and return it as a Node Readable stream.
+ * Fetch a URL and return it as a Node Readable stream, with the answer's Headers on `headers`.
+ * Error text names host and path only: the query of a signed link is a credential.
  * @param {string} url - The URL to fetch
+ * @param {object} [options]
+ * @param {number} [options.timeoutMs] - longest wait for the answer to start; no limit when left out
  * @returns {Promise<import('stream').Readable>}
  */
-exports.getUrlAsStream = async function (url) {
+exports.getUrlAsStream = async function (url, { timeoutMs } = {}) {
   const { Readable } = require('stream');
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch URL: ${url}, status: ${response.status}`);
+  const { host, pathname } = new URL(url);
+  const controller = new AbortController();
+  // Cleared once the answer starts: a limit on the whole read would cut a long download.
+  const timer = timeoutMs && setTimeout(() => {
+    controller.abort(new DOMException(`No answer in ${timeoutMs} ms: ${host}${pathname}`, 'TimeoutError'));
+  }, timeoutMs);
+  let response;
+  try {
+    response = await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
   }
-  return Readable.fromWeb(response.body);
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    const error = new Error(`Failed to fetch URL: ${host}${pathname}, status: ${response.status}`);
+    // Not `status`: the error handler would send that on as this API's own answer.
+    error.upstreamStatus = response.status;
+    throw error;
+  }
+  return Object.assign(Readable.fromWeb(response.body), { headers: response.headers });
 };
 

@@ -32,10 +32,6 @@ RUN corepack enable && yarn workspaces focus --production
 # Copy application source
 COPY . .
 
-# Writeable upload directory (OpenShift runs as non-root)
-RUN mkdir -p /tmp/uploads && chmod 1777 /tmp/uploads
-ENV UPLOAD_DIRECTORY=/tmp/uploads
-
 EXPOSE 3000
 
 # Health check

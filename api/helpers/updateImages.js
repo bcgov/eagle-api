@@ -1,43 +1,14 @@
 /**
- * Images uploaded from the Update form (documentSource 'UPDATE'): upload limits, and keeping their
- * public state in step with the Updates that show them.
+ * Images uploaded from the Update form (documentSource 'UPDATE'): keeping their public state in step
+ * with the Updates that show them.
  */
 
 'use strict';
 
 const mongoose = require('mongoose');
-const mime = require('mime-types');
 const defaultLog = require('winston').loggers.get('default');
 const updateRules = require('./updateRules');
 const documentPublish = require('./documentPublish');
-
-// The file's own bytes must match its declared type; the client's MIME and name alone prove nothing.
-const SIGNATURES = {
-  'image/jpeg': buf => buf.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])),
-  'image/png': buf => buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
-  'image/webp': buf => buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP',
-  'image/gif': buf => ['GIF87a', 'GIF89a'].includes(buf.toString('latin1', 0, 6))
-};
-const MAX_BYTES = 10 * 1024 * 1024;
-
-exports.TYPE_ERROR = 'Update images must be JPEG, PNG, WebP or GIF files.';
-exports.SIZE_ERROR = 'Update images must be 10MB or smaller.';
-exports.PROJECT_ERROR = 'Update images must be uploaded to a project.';
-
-/**
- * Message for an upload that may not become an Update image, else null. The file's bytes, the
- * declared type and every file name sent must agree on one of the allowed image types.
- */
-exports.uploadError = (upfile, documentFileName) => {
-  const names = [documentFileName, upfile.originalname].filter(Boolean);
-  const signature = SIGNATURES[upfile.mimetype];
-  const typeOk = Boolean(signature) && Buffer.isBuffer(upfile.buffer) && signature(upfile.buffer) &&
-    names.length > 0 && names.every(name => mime.lookup(name) === upfile.mimetype);
-  if (!typeOk) {
-    return exports.TYPE_ERROR;
-  }
-  return upfile.size > MAX_BYTES ? exports.SIZE_ERROR : null;
-};
 
 const updateImageDocs = (ids, filter) => mongoose.model('Document').find({
   _id: { $in: ids }, _schemaName: 'Document', documentSource: updateRules.IMAGE_SOURCE, ...filter

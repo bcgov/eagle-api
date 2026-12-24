@@ -1,5 +1,5 @@
 // POST /document/stored: DEMI registers an object already in the bucket under the id it minted.
-// The object is never written or removed, so putDocument and deleteObject must stay untouched.
+// The object is never written or removed, so deleteObject must stay untouched.
 
 'use strict';
 
@@ -44,7 +44,6 @@ describe('Document create for a stored object', () => {
   };
   const pushedDoc = () => JSON.parse(fetch.firstCall.args[1].body).doc;
   const expectObjectUntouched = () => {
-    expect(MinioController.putDocument.called, 'putDocument called').to.be.false;
     expect(MinioController.deleteObject.called, 'deleteObject called').to.be.false;
   };
 
@@ -71,7 +70,6 @@ describe('Document create for a stored object', () => {
     // demiPush caches the List read for the process; with no connection mongoose would buffer it forever.
     sinon.stub(List, 'find').returns({ lean: () => Promise.resolve([]) });
     sinon.stub(MinioController, 'statObject').resolves({ size: 2048, metaData: { 'content-type': 'application/pdf' } });
-    sinon.stub(MinioController, 'putDocument').rejects(new Error('upload not allowed'));
     sinon.stub(MinioController, 'deleteObject').rejects(new Error('delete not allowed'));
     sinon.stub(Utils, 'recordAction').resolves();
     fetch = sinon.stub(global, 'fetch').resolves({ ok: true, status: 200 });

@@ -24,8 +24,6 @@ resources:
 env:
   LOG_LEVEL: "debug"
   API_HOSTNAME: eagle-dev.apps.silver.devops.gov.bc.ca
-  ENABLE_VIRUS_SCANNING: "false"
-  UPLOAD_DIRECTORY: "/tmp/"
 
 keycloak:
   url: "https://dev.loginproxy.gov.bc.ca/auth"

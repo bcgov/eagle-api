@@ -1,20 +1,14 @@
 const defaultLog      = require('winston').loggers.get('default');
 const mongoose        = require('mongoose');
-const mime            = require('mime-types');
-const crypto          = require('crypto');
-const fs              = require('fs');
-const uploadDir       = process.env.UPLOAD_DIRECTORY || './uploads/';
 const constants       = require('../helpers/constants');
 const Actions         = require('../helpers/actions');
 const Utils           = require('../helpers/utils');
 const MinioController = require('../helpers/minio');
 const demiPush        = require('../helpers/demiPush');
 const documentPublish = require('../helpers/documentPublish');
-const updateImages    = require('../helpers/updateImages');
+const documentFile    = require('../helpers/documentFile');
 const updateRules     = require('../helpers/updateRules');
 const analytics       = require('../helpers/analytics');
-
-const ENABLE_VIRUS_SCANNING = process.env.ENABLE_VIRUS_SCANNING ? process.env.ENABLE_VIRUS_SCANNING.toLowerCase() == 'true' : false;
 
 const ALLOWED_FIELDS = [
   'displayName',
@@ -52,11 +46,6 @@ const ALLOWED_FIELDS = [
   'extractionMethod',
   'contentPageCount'
 ];
-
-// Kept so the stored object can later be checked against what was uploaded, even after it is rewritten.
-function sha256Of(buffer) {
-  return crypto.createHash('sha256').update(buffer).digest('hex');
-}
 
 // A stored documentFileName can hold anything an uploader typed, including CR, LF and quotes,
 // which Node rejects in a header value (ERR_INVALID_CHAR).
@@ -240,7 +229,6 @@ exports.publicDownload = function (args, res) {
         if (fileName.slice(- fileType.length) !== fileType) {
           fileName = fileName + '.' + fileType;
         }
-        var fileMeta;
 
         // Allow override
         if (args.swagger.params.filename) {
@@ -257,40 +245,14 @@ exports.publicDownload = function (args, res) {
             doc.save();
           });
 
-        // check if the file exists in Minio
-        return MinioController.statObject(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL)
-          .then(function (objectMeta) {
-            fileMeta = objectMeta;
-            // get the download URL
-            return MinioController.getPresignedGETUrl(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL);
-          }, function () {
-            return Actions.sendResponse(res, 404, {});
-          })
-          .then(function (docURL) {
-            // Rejection handler already sent 404 (real MinIO, file not found) — bail out.
-            if (res.headersSent) return;
-            // Mock MinIO: statObject resolved with undefined instead of rejecting.
-            if (!fileMeta) {
-              return Actions.sendResponse(res, 404, {});
-            }
-            Utils.recordAction('Download', 'Document', 'public', args.swagger.params.docId && args.swagger.params.docId.value ? args.swagger.params.docId.value : null);
+        return documentFile.sendDocumentFile(res, blob, {
+          route: args.swagger.apiPath,
+          fileName,
+          onFound: () => {
+            Utils.recordAction('Download', 'Document', 'public', args.swagger.params.docId.value);
             analytics.trackEvent('Document Downloaded', { document_id: String(blob._id) });
-            
-            const allowedInlineMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'];
-            let contentType = fileMeta.metaData['content-type'] || 'application/octet-stream';
-            let disposition = 'inline';
-
-            if (!allowedInlineMimes.includes(contentType)) {
-              contentType = 'application/octet-stream';
-              disposition = 'attachment';
-            }
-
-            res.setHeader('Content-Length', fileMeta.size);
-            res.setHeader('Content-Type', contentType);
-            res.setHeader('Content-Disposition', disposition + ';filename="' + fileName + '"');
-            return Utils.getUrlAsStream(docURL)
-              .then(stream => stream.pipe(res));
-          });
+          }
+        });
       } else {
         return Actions.sendResponse(res, 404, {});
       }
@@ -334,7 +296,6 @@ exports.protectedDownload = function (args, res) {
         if (fileName.slice(- fileType.length) !== fileType) {
           fileName = fileName + '.' + fileType;
         }
-        var fileMeta;
 
         // update document secure hit count
         mongoose.model('Document').findById(args.swagger.params.docId.value)
@@ -343,31 +304,16 @@ exports.protectedDownload = function (args, res) {
             doc.save();
           });
 
-        // check if the file exists in Minio
-        return MinioController.statObject(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL)
-          .then(function (objectMeta) {
-            fileMeta = objectMeta;
-            // get the download URL
-            return MinioController.getPresignedGETUrl(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL);
-          }, function () {
-            return Actions.sendResponse(res, 404, {});
-          })
-          .then(function (docURL) {
-            // Rejection handler already sent 404 (real MinIO, file not found) — bail out.
-            if (res.headersSent) return;
-            // Mock MinIO: statObject resolved with undefined instead of rejecting.
-            if (!fileMeta) {
-              return Actions.sendResponse(res, 404, {});
-            }
-            Utils.recordAction('Download', 'Document', args.swagger.params.auth_payload.preferred_username, args.swagger.params.docId && args.swagger.params.docId.value ? args.swagger.params.docId.value : null);
-            analytics.trackEvent('Document Downloaded', { document_id: String(blob._id) }, { userId: args.swagger.params.auth_payload.sub });
-            // stream file from Minio to client
-            res.setHeader('Content-Length', fileMeta.size);
-            res.setHeader('Content-Type', fileMeta.metaData['content-type']);
-            res.setHeader('Content-Disposition', 'attachment;filename="' + encodeURIComponent(fileName) + '"');
-            return Utils.getUrlAsStream(docURL)
-              .then(stream => stream.pipe(res));
-          });
+        const caller = args.swagger.params.auth_payload;
+        return documentFile.sendDocumentFile(res, blob, {
+          route: args.swagger.apiPath,
+          fileName: encodeURIComponent(fileName),
+          attachment: true,
+          onFound: () => {
+            Utils.recordAction('Download', 'Document', caller.preferred_username, args.swagger.params.docId.value);
+            analytics.trackEvent('Document Downloaded', { document_id: String(blob._id) }, { userId: caller.sub });
+          }
+        });
       } else {
         return Actions.sendResponse(res, 404, {});
       }
@@ -420,8 +366,6 @@ exports.protectedOpen = function (args, res) {
         // clean the filename
         fileName = cleanFileNameForHeader(fileName);
 
-        var fileMeta;
-
         // update document secure hit count
         mongoose.model('Document').findById(args.swagger.params.docId.value)
           .then(doc => {
@@ -429,47 +373,17 @@ exports.protectedOpen = function (args, res) {
             doc.save();
           });
 
-        // check if the file exists in Minio
-        return MinioController.statObject(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL)
-          .then(function (objectMeta) {
-            fileMeta = objectMeta;
-            // get the download URL
-            return MinioController.getPresignedGETUrl(MinioController.BUCKETS.DOCUMENTS_BUCKET, blob.internalURL);
-          }, function () {
-            return Actions.sendResponse(res, 404, {});
-          })
-          .then(function (docURL) {
-            if (fileMeta) {
-              Utils.recordAction(
-                'Open',
-                'Document',
-                args.swagger.params.auth_payload.preferred_username,
-                args.swagger.params.docId && args.swagger.params.docId.value ? args.swagger.params.docId.value : null
-              );
-              const allowedInlineMimes = ['application/pdf', 'image/png', 'image/jpeg', 'image/jpg'];
-              let contentType = fileMeta.metaData['content-type'] || 'application/octet-stream';
-              let disposition = 'inline';
-
-              if (!allowedInlineMimes.includes(contentType)) {
-                contentType = 'application/octet-stream';
-                disposition = 'attachment';
-              }
-
-              res.setHeader('Content-Length', fileMeta.size);
-              res.setHeader('Content-Type', contentType);
-              res.setHeader('Content-Disposition', disposition + ';filename="' + fileName + '"');
-
-              return Utils.getUrlAsStream(docURL)
-                .then(stream => stream.pipe(res));
-            }
-          });
+        return documentFile.sendDocumentFile(res, blob, {
+          route: args.swagger.apiPath,
+          fileName,
+          onFound: () => Utils.recordAction('Open', 'Document', args.swagger.params.auth_payload.preferred_username, args.swagger.params.docId.value)
+        });
       } else {
         return Actions.sendResponse(res, 404, {});
       }
     });
 };
 
-//  Create a new document
 // The admin upload form sends the string "null" for these when they are empty.
 const NULLABLE_ID_FIELDS = ['milestone', 'type', 'documentAuthorType', 'projectPhase'];
 
@@ -477,146 +391,6 @@ const NULLABLE_ID_FIELDS = ['milestone', 'type', 'documentAuthorType', 'projectP
 function optionalId(name, value) {
   return !value || (value === 'null' && NULLABLE_ID_FIELDS.includes(name)) ? null : value;
 }
-
-exports.protectedPost = async function (args, res) {
-  defaultLog.info('Creating new protected document object');
-  var project = args.swagger.params.project.value;
-  var _comment = args.swagger.params._comment.value;
-
-  const badId = ['project', '_comment', ...NULLABLE_ID_FIELDS].find(name => {
-    const value = optionalId(name, args.swagger.params[name] && args.swagger.params[name].value);
-    return value && !Utils.isObjectIdString(value);
-  });
-  if (badId) {
-    defaultLog.warn('Protected file upload rejected: %s is not an id', badId);
-    return Actions.sendResponse(res, 400, { });
-  }
-
-  var upfile = args.swagger.params.upfile.value;
-  const MAX_FILE_SIZE = 3 * 1024 * 1024 * 1024; // 3GB
-  if (upfile.size > MAX_FILE_SIZE) {
-    defaultLog.warn('Protected file upload rejected: exceeds 3GB limit (%d bytes)', upfile.size);
-    return Actions.sendResponse(res, 400, { message: 'File size exceeds 3GB limit.' });
-  }
-  const isUpdateImage = args.swagger.params.documentSource && args.swagger.params.documentSource.value === updateRules.IMAGE_SOURCE;
-  if (isUpdateImage) {
-    if (!project) {
-      defaultLog.warn('Update image upload rejected: no project');
-      return Actions.sendResponse(res, 400, { message: updateImages.PROJECT_ERROR });
-    }
-    const uploadError = updateImages.uploadError(upfile, args.swagger.params.documentFileName && args.swagger.params.documentFileName.value);
-    if (uploadError) {
-      defaultLog.warn('Update image upload rejected: %s (%s, %d bytes)', uploadError, upfile.mimetype, upfile.size);
-      return Actions.sendResponse(res, 400, { message: uploadError });
-    }
-  }
-
-  var guid = crypto.randomUUID();
-  var ext = mime.extension(upfile.mimetype);
-  var tempFilePath = uploadDir + guid + '.' + ext;
-
-  try {
-    // Virus scan
-    if (ENABLE_VIRUS_SCANNING) {
-      var scanPassed = await Utils.avScan(upfile.buffer);
-      if (!scanPassed) {
-        defaultLog.warn('File failed virus check.');
-        return Actions.sendResponse(res, 400, { 'message': 'File failed virus check.' });
-      }
-    }
-
-    // Write to temp file and upload to MinIO
-    fs.writeFileSync(tempFilePath, upfile.buffer);
-    let minioFile;
-    try {
-      minioFile = await MinioController.putDocument(
-        MinioController.BUCKETS.DOCUMENTS_BUCKET, project, args.swagger.params.documentFileName.value, tempFilePath
-      );
-    } finally {
-      fs.unlinkSync(tempFilePath);
-    }
-
-    // Build document model
-    var Document = mongoose.model('Document');
-    var doc = new Document();
-    doc.project = new mongoose.Types.ObjectId(project);
-    doc._comment = _comment;
-    doc._addedBy = args.swagger.params.auth_payload.preferred_username;
-    doc._createdDate = new Date();
-    doc.read = ['sysadmin', 'staff'];
-    doc.write = ['sysadmin', 'staff'];
-    doc.delete = ['sysadmin', 'staff'];
-
-    doc.documentFileName = args.swagger.params.documentFileName.value;
-    doc.internalOriginalName = args.swagger.params.internalOriginalName.value;
-    doc.internalURL = minioFile.path;
-    doc.internalExt = minioFile.extension;
-    doc.internalSize = upfile.size;
-    doc.internalOriginalSha256 = sha256Of(upfile.buffer);
-    doc.passedAVCheck = true;
-    doc.internalMime = upfile.mimetype;
-
-    let formattedLeg = null;
-    if ((args.swagger.params.legislation && typeof args.swagger.params.legislation.value === 'string') ||
-        (args.swagger.params.legislation && typeof args.swagger.params.legislation.value === 'number')) {
-      formattedLeg = parseInt(args.swagger.params.legislation.value, 10);
-    }
-    doc.legislation = formattedLeg;
-
-    doc.documentSource = args.swagger.params.documentSource.value;
-
-    doc.displayName = args.swagger.params.displayName.value;
-    // An Update image stays private until its Update publishes it.
-    if (isUpdateImage) {
-      doc.eaoStatus = null;
-    } else if (args.swagger.params.eaoStatus && args.swagger.params.eaoStatus.value) {
-      doc.eaoStatus = args.swagger.params.eaoStatus.value;
-      if (args.swagger.params.eaoStatus.value == 'Published') {
-        doc.read.push('public');
-      }
-    } else {
-      doc.eaoStatus = null;
-    }
-
-    if (!isUpdateImage && args.swagger.params.publish && args.swagger.params.publish.value === true) {
-      doc.read.push('public');
-    }
-
-    doc.milestone = args.swagger.params.milestone.value && args.swagger.params.milestone.value !== "null" ? new mongoose.Types.ObjectId(args.swagger.params.milestone.value) : null;
-    doc.type = args.swagger.params.type.value && args.swagger.params.type.value !== "null" ? new mongoose.Types.ObjectId(args.swagger.params.type.value) : null;
-    doc.documentAuthor = args.swagger.params.documentAuthor.value && args.swagger.params.documentAuthor.value !== "null" ? args.swagger.params.documentAuthor.value : null;
-    doc.documentAuthorType = args.swagger.params.documentAuthorType.value && args.swagger.params.documentAuthorType.value !== "null" ? new mongoose.Types.ObjectId(args.swagger.params.documentAuthorType.value) : null;
-    doc.dateUploaded = args.swagger.params.dateUploaded.value;
-    doc.datePosted = args.swagger.params.datePosted.value;
-    doc.description = args.swagger.params.description.value;
-    doc.projectPhase = args.swagger.params.projectPhase.value && args.swagger.params.projectPhase.value !== "null" ? new mongoose.Types.ObjectId(args.swagger.params.projectPhase.value) : null;
-
-    try {
-      var d = await doc.save();
-      defaultLog.info('Saved new document object:', d._id);
-      Utils.recordAction('Post', 'Document', args.swagger.params.auth_payload.preferred_username, d._id, args, d.project);
-      return Actions.sendMirrored(res, 200, d, demiPush.document(d));
-    } catch (saveError) {
-      defaultLog.error('Document save failed, rolling back MinIO:', saveError);
-      try {
-        // A save can report failure after the write landed (a write timeout); then the file is in use.
-        if (await Document.exists({ _id: doc._id })) {
-          defaultLog.warn('Document %s was stored despite the save error; keeping its file', doc._id);
-        } else {
-          // internalURL already starts with the project, so it is the whole object key.
-          await MinioController.deleteObject(MinioController.BUCKETS.DOCUMENTS_BUCKET, doc.internalURL);
-        }
-      } catch (rollbackError) {
-        defaultLog.error('MinIO rollback of %s failed: %s', doc.internalURL, rollbackError);
-      }
-      return Actions.sendResponse(res, 400, saveError);
-    }
-  } catch (e) {
-    defaultLog.error(`Error in protectedPost: ${e.message}`);
-    delete e['path'];
-    return Actions.sendResponse(res, 400, e);
-  }
-};
 
 const STORED_REQUIRED_TEXT = ['internalURL', 'documentFileName', 'internalExt'];
 const STORED_COPIED_FIELDS = ['displayName', 'description', 'documentAuthor', 'datePosted', 'dateUploaded', 'sortOrder'];

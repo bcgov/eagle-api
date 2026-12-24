@@ -1,13 +1,8 @@
-/**
- * The Content-Disposition filename on the staff open route.
- *
- * documentFileName is stored verbatim from the uploaded file name, including by the anonymous
- * /public/document route, so it can hold CR, LF and quotes. Node rejects those in a header value,
- * and the throw lands inside the handler's promise chain, i.e. a 500 on a document staff can list.
- * A real http.ServerResponse is used here on purpose: a stubbed setHeader would accept anything.
- */
+// documentFileName is stored as sent, so it can hold CR, LF and quotes, which Node rejects in a header.
+// A real http.ServerResponse on purpose: a stubbed setHeader would accept anything.
 
 const http = require('http');
+const { Readable } = require('stream');
 const { expect } = require('chai');
 const sinon = require('sinon');
 const mongoose = require('mongoose');
@@ -41,7 +36,7 @@ describe('document.protectedOpen Content-Disposition', () => {
     ]);
     sinon.stub(Utils, 'buildQuery').callsFake((prop, val, q) => { q[prop] = val; return q; });
     sinon.stub(Utils, 'recordAction').resolves();
-    sinon.stub(Utils, 'getUrlAsStream').resolves({ pipe: sinon.stub() });
+    sinon.stub(Utils, 'getUrlAsStream').resolves(Readable.from(['file bytes']));
     sinon.stub(MinioController, 'statObject').resolves({ size: 10, metaData: { 'content-type': 'application/pdf' } });
     sinon.stub(MinioController, 'getPresignedGETUrl').resolves('https://minio.example/a.pdf');
     sinon.stub(mongoose, 'model').returns({ findById: () => Promise.resolve({ secureHitCount: 0, save: () => Promise.resolve() }) });
